@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+enum MessageType {
+    HEARTBEAT = 0;
+    BRIDGE_INFO = 1;
+    ACCESS_LAYER_MESSAGE = 2;
+    ROUTE_REQUEST = 3;
+    ROUTE_RESPONSE = 4;
+}
+
+message BackboneMessage {
+    MessageType type = 1;
+    bytes payload = 2;
+}
+
+message Heartbeat {
+    uint32 bridge_id = 1;
+    uint64 timestamp = 2;
+}
+
+message BridgeInfo {
+    uint32 bridge_id = 1;
+    string name = 2;
+    string description = 3;
+    float longitude = 4;
+    float latitude = 5;
+}
+
+enum AccessLayerDestinationType {
+    DIRECT = 0;
+    CHANNEL = 1;
+}
+
+message MessageMetadata {
+    uint32 access_layer_source = 1;
+    uint32 access_layer_destination = 2;
+}
+
+message AccessLayerMessage {
+    MessageMetadata metadata = 1;
+    uint32 source_bridge_id = 2;
+    uint64 timestamp = 3;
+    bytes payload = 4;
+}
+
+message RouteRequest {
+    uint32 request_id = 1;
+    uint32 source_bridge_id = 2;
+    uint32 access_layer_destination_id = 3;
+}
+
+message RouteResponse {
+    uint32 request_id = 1;
+    uint32 responding_bridge_id = 2;
+    uint32 last_seen = 3;
+}
