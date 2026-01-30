@@ -1,0 +1,289 @@
+# CLAUDE.md - AI Assistant Guide for OmniMesh
+
+## Project Overview
+
+OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore technologies to intelligently extend large-area mesh networks. It implements a three-layer architecture that connects distant Meshtastic mesh islands through a reliable backbone network.
+
+**Version:** 0.1.0 (Early Development)
+**License:** MIT
+**Python:** 3.14+
+
+## Architecture
+
+### Three-Layer Design
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     ACCESS LAYER                            │
+│  (Meshtastic nodes forming local mesh islands, 1-3 hops)    │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+┌─────────────────────────▼───────────────────────────────────┐
+│                     BRIDGE LAYER                            │
+│  (Raspberry Pi devices with Meshtastic + Meshcore radios)   │
+│  - OmnimeshBridge orchestrates message flow                 │
+│  - AccessNode handles local mesh communication              │
+│  - BackboneNode handles backbone communication              │
+└─────────────────────────┬───────────────────────────────────┘
+                          │
+┌─────────────────────────▼───────────────────────────────────┐
+│                    BACKBONE LAYER                           │
+│  (Meshcore or IP network connecting bridge nodes)           │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Key Components
+
+- **OmnimeshBridge** (`src/omnimesh/bridge.py`): Core orchestrator that manages message flow between access and backbone layers
+- **Node Abstractions** (`src/omnimesh/nodes/node.py`): Abstract base classes `Node`, `AccessNode`, `BackboneNode`
+- **Message Protocol** (`src/omnimesh/messaging/`): Protocol Buffer-based serialization
+- **Caching** (`src/omnimesh/cache.py`): `MessageCache` (duplicate suppression) and `LocalNodeCache` (node location tracking)
+
+## Codebase Structure
+
+```
+/home/user/OmniMesh/
+├── src/
+│   ├── omnimesh/                    # Main package
+│   │   ├── bridge.py               # OmnimeshBridge - core orchestration
+│   │   ├── cache.py                # MessageCache, LocalNodeCache
+│   │   ├── main.py                 # CLI entry point
+│   │   ├── config/
+│   │   │   └── config.py           # ConfigParser, NodeConfigParser (plugin system)
+│   │   ├── messaging/
+│   │   │   ├── omnimesh.py         # Message classes (AccessLayerMessage, BackboneMessage, etc.)
+│   │   │   └── omnimesh_pb2.py     # Generated Protocol Buffer code
+│   │   └── nodes/
+│   │       ├── node.py             # Abstract base classes
+│   │       ├── mock/
+│   │       │   └── node.py         # MockAccessNode, MockBackboneNode for testing
+│   │       └── meshtastic/
+│   │           ├── node.py         # Meshtastic integration
+│   │           └── message.py      # Meshtastic message classification
+│   └── tests/
+│       ├── unit/                   # Unit tests
+│       │   └── test_messaging_omnimesh.py
+│       └── mock_node_scenarios/    # Integration tests with mock nodes
+│           └── test_basic_mockup.py
+├── protobuf/
+│   └── omnimesh.proto              # Protocol Buffer definitions
+├── docs/
+│   └── architecture.md             # Detailed architecture documentation
+├── pyproject.toml                  # Project config (uv build system)
+├── uv.lock                         # Locked dependencies
+├── .python-version                 # Python 3.14
+├── .devcontainer/
+│   └── devcontainer.json           # Dev container setup
+└── .vscode/
+    └── settings.json               # pytest configuration
+```
+
+## Development Workflow
+
+### Environment Setup
+
+```bash
+# Install uv package manager (if not using devcontainer)
+pipx install uv
+
+# Install dependencies
+uv sync --dev
+
+# Install protobuf compiler (for regenerating pb2 files)
+sudo apt-get install protobuf-compiler
+```
+
+### Running the Application
+
+```bash
+# Run via entry point (after installation)
+omnimesh
+
+# Or run directly
+python -m omnimesh.main
+```
+
+### Running Tests
+
+```bash
+# Run all tests
+uv run pytest
+
+# Run unit tests only
+uv run pytest src/tests/unit/
+
+# Run integration tests only
+uv run pytest src/tests/mock_node_scenarios/
+
+# Run with verbose output
+uv run pytest -v
+```
+
+### Protocol Buffer Compilation
+
+When modifying `protobuf/omnimesh.proto`, regenerate the Python code:
+
+```bash
+protoc --python_out=src/omnimesh/messaging/ protobuf/omnimesh.proto
+```
+
+## Code Conventions
+
+### Async/Await Pattern
+
+All node operations and bridge methods use Python's asyncio:
+
+```python
+async def on_local_access_layer_message(self, message: AccessLayerMessage) -> None:
+    # Handle message asynchronously
+    await self.send_ALBM_to_backbone(message)
+```
+
+### Node Implementation Pattern
+
+When creating new node types, extend the abstract base classes:
+
+```python
+class MyAccessNode(AccessNode):
+    def initialize(self) -> None:
+        # Called during __init__
+        pass
+
+    async def _on_start(self) -> None:
+        # Called when node starts
+        pass
+
+    async def _on_stop(self) -> None:
+        # Called when node stops
+        pass
+
+    async def send_access_layer_message(self, message: AccessLayerMessage) -> None:
+        # Implement sending logic
+        pass
+```
+
+### Message Handler Registration
+
+Nodes register message handlers via the bridge:
+
+```python
+bridge = OmnimeshBridge(bridge_id=1)
+bridge.add_access_node(access_node)  # Automatically sets handler
+bridge.add_backbone_node(backbone_node)
+```
+
+### Configuration Plugin System
+
+Register new node types with the config parser:
+
+```python
+ConfigParser.register_access_node_type("my_type", MyNodeConfigParser())
+ConfigParser.register_backbone_node_type("my_backbone_type", MyBackboneConfigParser())
+```
+
+### Logging Convention
+
+Use module-level loggers:
+
+```python
+self._logger = logging.getLogger(__name__)
+self._logger.debug(f"Message received: {message}")
+```
+
+### Naming Conventions
+
+- **Classes:** PascalCase (`OmnimeshBridge`, `AccessLayerMessage`)
+- **Methods/Functions:** snake_case (`on_local_access_layer_message`)
+- **Private members:** Prefix with underscore (`_message_cache`, `_running`)
+- **Constants:** UPPER_SNAKE_CASE (`LOCAL_ONLY`, `BACKBONE_ELIGIBLE`)
+
+## Message Classification
+
+Messages are classified for routing decisions:
+
+- **LOCAL_ONLY:** Routing discovery, node info requests, traceroutes - never forwarded to backbone
+- **BACKBONE_ELIGIBLE:** Direct messages, position reports - forwarded based on policy
+- **BROADCAST:** General channel messages - limited forwarding with rate controls
+
+## Testing Patterns
+
+### Unit Tests
+
+Test serialization/deserialization round-trips:
+
+```python
+def test_heartbeat_message_serialization_deserialization():
+    heartbeat = HeartbeatMessage()
+    heartbeat._bridge_id = 42
+    heartbeat._timestamp = 161803398
+
+    serialized = heartbeat.serialize()
+    parsed = BackboneMessage.parse(serialized)
+
+    assert parsed._bridge_id == heartbeat._bridge_id
+```
+
+### Integration Tests with Mock Nodes
+
+Use scriptable mock nodes for time-based message injection:
+
+```python
+mock_access = MockAccessNode()
+mock_access.set_mock_script({
+    0: access_message_1,   # Inject at t=0
+    5: access_message_2,   # Inject at t=5s
+})
+bridge.add_access_node(mock_access)
+await bridge.start()
+```
+
+## Key Dependencies
+
+| Package | Purpose |
+|---------|---------|
+| `meshtastic>=2.7.6` | Meshtastic mesh network protocol |
+| `meshcore>=2.2.5` | Meshcore backbone network protocol |
+| `protobuf>=6.33.4` | Message serialization |
+| `pyyaml>=6.0.3` | Configuration file parsing |
+| `pytest>=9.0.2` | Testing framework |
+
+## Important Files to Review
+
+- `docs/architecture.md` - Detailed system design and packet flow diagrams
+- `src/omnimesh/bridge.py` - Core bridge logic
+- `src/omnimesh/nodes/node.py` - Node interface definitions
+- `src/omnimesh/messaging/omnimesh.py` - Message class implementations
+- `protobuf/omnimesh.proto` - Protocol buffer schema
+
+## Current Project Status
+
+- Core bridge infrastructure implemented
+- Protocol buffer messaging working
+- Mock node testing framework in place
+- Meshtastic node integration started but incomplete
+- Backbone node implementations not yet started
+- Configuration system scaffolded
+
+## Common Tasks
+
+### Adding a New Message Type
+
+1. Add message definition to `protobuf/omnimesh.proto`
+2. Regenerate `omnimesh_pb2.py` with protoc
+3. Create message class in `src/omnimesh/messaging/omnimesh.py`
+4. Add serialization/deserialization tests
+
+### Adding a New Node Type
+
+1. Create new module under `src/omnimesh/nodes/`
+2. Extend `AccessNode` or `BackboneNode`
+3. Implement required abstract methods
+4. Create corresponding `NodeConfigParser` if configurable
+5. Register with `ConfigParser`
+
+### Debugging Tips
+
+- Enable debug logging to see message flow
+- Use mock nodes with scripts to simulate specific scenarios
+- Check `_message_cache` for duplicate detection issues
+- Verify Protocol Buffer serialization with unit tests
