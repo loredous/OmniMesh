@@ -4,19 +4,19 @@ from yaml import safe_load
 
 
 class ConfigParser:
-    _access_node_types: dict[str, NodeConfigParser] = {}
-    _backbone_node_types: dict[str, NodeConfigParser] = {}
+    _access_node_types: dict[str, "NodeConfigParser"] = {}
+    _backbone_node_types: dict[str, "NodeConfigParser"] = {}
     _config: Namespace | None = None
 
     @classmethod
-    def register_access_node_type(cls, type_name: str, config_parser: NodeConfigParser) -> None:
+    def register_access_node_type(cls, type_name: str, config_parser: "NodeConfigParser") -> None:
         cls._access_node_types[type_name] = config_parser
 
     @classmethod
-    def register_backbone_node_type(cls, type_name: str, config_parser: NodeConfigParser) -> None:
+    def register_backbone_node_type(cls, type_name: str, config_parser: "NodeConfigParser") -> None:
         cls._backbone_node_types[type_name] = config_parser
 
-    def parse(self, config_file_path: str) -> list[ValidationError]:
+    def parse(self, config_file_path: str) -> list["ValidationError"]:
         config_data: dict[str, Any] = {}
         # Placeholder for actual file parsing logic
         with open(config_file_path, 'r') as file:
