@@ -7,6 +7,9 @@ import meshtastic
 import meshtastic.serial_interface
 import meshtastic.tcp_interface
 
+# Type alias for Meshtastic interface types
+MeshtasticInterface = meshtastic.serial_interface.SerialInterface | meshtastic.tcp_interface.TCPInterface
+
 from omnimesh.config.config import ConfigParser, NodeConfigParser
 from omnimesh.nodes.meshtastic.message import (
     MeshtasticAccessLayerMessage,
@@ -48,7 +51,7 @@ class MeshtasticAccessNode(AccessNode):
 
     def initialize(self) -> None:
         """Initialize node state."""
-        self._interface: meshtastic.serial_interface.SerialInterface | meshtastic.tcp_interface.TCPInterface | None = None
+        self._interface: MeshtasticInterface | None = None
         self._logger.info(f"MeshtasticAccessNode initialized (method={self._connect_method}, address={self._address})")
 
     async def _on_start(self) -> None:
