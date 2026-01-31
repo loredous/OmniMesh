@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 import logging
 import asyncio
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 
 from omnimesh.messaging.omnimesh import AccessLayerMessage, BackboneMessage
 
@@ -45,14 +45,14 @@ class Node(ABC):
         pass
 
 class AccessNode(Node):
-    _message_handler: Callable[[AccessLayerMessage], None] = None
+    _message_handler: Callable[[AccessLayerMessage], Awaitable[None]] | None = None
     _local_node_cache: "LocalNodeCache | None" = None
 
     def __init__(self):
         self._logger = logging.getLogger(__name__)
         super().__init__()
 
-    def set_message_handler(self, handler: Callable[[AccessLayerMessage], None]) -> None:
+    def set_message_handler(self, handler: Callable[[AccessLayerMessage], Awaitable[None]]) -> None:
         self._logger.debug(f"Setting message handler [{handler.__name__}] for AccessNode [{self}]")
         self._message_handler = handler
 
@@ -70,13 +70,13 @@ class AccessNode(Node):
         pass
 
 class BackboneNode(Node):
-    _message_handler: Callable[[BackboneMessage], None] = None
+    _message_handler: Callable[[BackboneMessage], Awaitable[None]] | None = None
 
     def __init__(self):
         self._logger = logging.getLogger(__name__)
         super().__init__()
 
-    def set_message_handler(self, handler: Callable[[BackboneMessage], None]) -> None:
+    def set_message_handler(self, handler: Callable[[BackboneMessage], Awaitable[None]]) -> None:
         self._logger.debug(f"Setting message handler [{handler.__name__}] for BackboneNode [{self}]")
         self._message_handler = handler
 

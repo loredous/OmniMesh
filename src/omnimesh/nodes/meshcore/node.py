@@ -389,9 +389,11 @@ class MeshcoreBackboneNode(BackboneNode):
 
     def _parse_tcp_address(self, address: str) -> tuple[str, int]:
         """Parse a TCP address string into host and port.
+        
+        Supports both IPv4 (host:port) and IPv6 ([host]:port) formats.
 
         Args:
-            address: Address in "host:port" format
+            address: Address in "host:port" or "[host]:port" format
 
         Returns:
             Tuple of (host, port)
@@ -399,9 +401,34 @@ class MeshcoreBackboneNode(BackboneNode):
         Raises:
             ValueError: If address format is invalid
         """
+        # Handle IPv6 bracketed format: [host]:port
+        if address.startswith("["):
+            bracket_end = address.find("]")
+            if bracket_end == -1:
+                raise ValueError(
+                    f"Invalid IPv6 address format: {address}. Expected '[host]:port'"
+                )
+            host = address[1:bracket_end]
+            port_part = address[bracket_end + 1:]
+            if not port_part.startswith(":"):
+                raise ValueError(
+                    f"Invalid IPv6 address format: {address}. Expected '[host]:port'"
+                )
+            try:
+                port = int(port_part[1:])
+            except ValueError:
+                raise ValueError(f"Invalid port number in address: {address}")
+            return host, port
+        
+        # Handle IPv4 format: host:port
+        # Ensure there's exactly one colon (to reject ambiguous IPv6 without brackets)
         if ":" not in address:
             raise ValueError(
-                f"Invalid TCP address format: {address}. Expected 'host:port'"
+                f"Invalid TCP address format: {address}. Expected 'host:port' or '[host]:port'"
+            )
+        if address.count(":") > 1:
+            raise ValueError(
+                f"Ambiguous address format: {address}. IPv6 addresses must use bracket notation '[host]:port'"
             )
         parts = address.rsplit(":", 1)
         host = parts[0]
