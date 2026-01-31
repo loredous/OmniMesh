@@ -326,9 +326,13 @@ class TestMeshtasticAccessNodeIdConversion:
         with patch("omnimesh.nodes.meshtastic.node.pub"):
             node = MeshtasticAccessNode()
             node._message_handler = AsyncMock()
-            node._event_loop = asyncio.new_event_loop()
+            loop = asyncio.new_event_loop()
+            node._event_loop = loop
             node._local_node_cache = LocalNodeCache()
-            return node
+            try:
+                yield node
+            finally:
+                loop.close()
 
     @pytest.mark.asyncio
     async def test_hex_string_id_with_bang(self, node):
