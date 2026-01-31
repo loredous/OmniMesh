@@ -251,8 +251,8 @@ class MeshcoreBackboneNode(BackboneNode):
             pubkey: The sender's public key
         """
         # Guard against missing or empty pubkeys
-        if not pubkey:
-            self._logger.debug("Skipping bridge mapping for empty pubkey")
+        if pubkey is None or pubkey == "":
+            self._logger.debug("Skipping bridge mapping for missing or empty pubkey")
             return
 
         # Extract bridge ID from message if available
