@@ -34,9 +34,10 @@ OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore
 
 ### Key Components
 
-- **OmnimeshBridge** (`src/omnimesh/bridge.py`): Core orchestrator that manages message flow between access and backbone layers
+- **OmnimeshBridge** (`src/omnimesh/bridge.py`): Core orchestrator that manages message flow between access and backbone layers. Uses message classification to determine forwarding decisions.
 - **Node Abstractions** (`src/omnimesh/nodes/node.py`): Abstract base classes `Node`, `AccessNode`, `BackboneNode`
-- **Message Protocol** (`src/omnimesh/messaging/`): Protocol Buffer-based serialization
+- **MeshtasticAccessNode** (`src/omnimesh/nodes/meshtastic/node.py`): Complete Meshtastic device integration via serial or TCP
+- **Message Protocol** (`src/omnimesh/messaging/`): Protocol Buffer-based serialization with classification system
 - **Caching** (`src/omnimesh/cache.py`): `MessageCache` (duplicate suppression) and `LocalNodeCache` (node location tracking)
 
 ## Codebase Structure
@@ -58,11 +59,15 @@ OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore
 │   │       ├── mock/
 │   │       │   └── node.py         # MockAccessNode, MockBackboneNode for testing
 │   │       └── meshtastic/
-│   │           ├── node.py         # Meshtastic integration
-│   │           └── message.py      # Meshtastic message classification
+│   │           ├── node.py         # MeshtasticAccessNode - full implementation
+│   │           └── message.py      # MeshtasticAccessLayerMessage, constants, BRIDGEABLE_PORTNUMS
 │   └── tests/
+│       ├── conftest.py             # Pytest configuration (event loop policy)
 │       ├── unit/                   # Unit tests
-│       │   └── test_messaging_omnimesh.py
+│       │   ├── test_bridge.py      # Bridge routing and forwarding tests
+│       │   ├── test_meshtastic_node.py    # Meshtastic node lifecycle/receive/send tests
+│       │   ├── test_meshtastic_message.py # Message classification tests
+│       │   └── test_messaging_omnimesh.py # Protocol buffer serialization tests
 │       └── mock_node_scenarios/    # Integration tests with mock nodes
 │           └── test_basic_mockup.py
 ├── protobuf/
@@ -139,6 +144,25 @@ async def on_local_access_layer_message(self, message: AccessLayerMessage) -> No
     await self.send_ALBM_to_backbone(message)
 ```
 
+### Sync-to-Async Bridging Pattern
+
+When integrating with synchronous libraries (like meshtastic's pubsub), use this pattern:
+
+```python
+def _on_sync_callback(self, data: Any) -> None:
+    """Sync callback from external library."""
+    if self._event_loop is not None:
+        asyncio.run_coroutine_threadsafe(
+            self._on_async_handler(data),
+            self._event_loop
+        )
+
+async def _on_async_handler(self, data: Any) -> None:
+    """Async handler with actual processing logic."""
+    # All processing happens here
+    await self._message_handler(processed_data)
+```
+
 ### Node Implementation Pattern
 
 When creating new node types, extend the abstract base classes:
@@ -168,7 +192,7 @@ Nodes register message handlers via the bridge:
 
 ```python
 bridge = OmnimeshBridge(bridge_id=1)
-bridge.add_access_node(access_node)  # Automatically sets handler
+bridge.add_access_node(access_node)  # Automatically sets handler and local_node_cache
 bridge.add_backbone_node(backbone_node)
 ```
 
@@ -179,6 +203,20 @@ Register new node types with the config parser:
 ```python
 ConfigParser.register_access_node_type("my_type", MyNodeConfigParser())
 ConfigParser.register_backbone_node_type("my_backbone_type", MyBackboneConfigParser())
+```
+
+### Constants and Shared Values
+
+**Important:** Define constants in ONE canonical location and import them elsewhere. Avoid duplicating constants across files.
+
+```python
+# In message.py - canonical location for Meshtastic constants
+MESHTASTIC_BROADCAST_ADDR = 0xFFFFFFFF
+MESHTASTIC_BROADCAST_STR = "^all"
+BRIDGEABLE_PORTNUMS = {"TEXT_MESSAGE_APP"}
+
+# In other files - import, don't redefine
+from omnimesh.nodes.meshtastic.message import MESHTASTIC_BROADCAST_ADDR
 ```
 
 ### Logging Convention
@@ -197,13 +235,52 @@ self._logger.debug(f"Message received: {message}")
 - **Private members:** Prefix with underscore (`_message_cache`, `_running`)
 - **Constants:** UPPER_SNAKE_CASE (`LOCAL_ONLY`, `BACKBONE_ELIGIBLE`)
 
-## Message Classification
+## Message Classification System
 
-Messages are classified for routing decisions:
+Messages are classified for routing decisions. The bridge uses classification to determine forwarding:
 
-- **LOCAL_ONLY:** Routing discovery, node info requests, traceroutes - never forwarded to backbone
-- **BACKBONE_ELIGIBLE:** Direct messages, position reports - forwarded based on policy
-- **BROADCAST:** General channel messages - limited forwarding with rate controls
+| Classification | Description | Forwarding Behavior |
+|---------------|-------------|---------------------|
+| `LOCAL_ONLY` | Routing, nodeinfo, traceroute, admin messages | Never forwarded to backbone |
+| `BACKBONE_ELIGIBLE` | Private/direct messages with bridgeable portnums | Forwarded only if destination NOT in local cache |
+| `BROADCAST` | Broadcast messages with bridgeable portnums | Always forwarded (if not duplicate) |
+
+### Classification Implementation
+
+The base `AccessLayerMessage` classifies based on `dest_id`:
+- `dest_id == 0xFFFFFFFF` → `BROADCAST`
+- Otherwise → `BACKBONE_ELIGIBLE`
+
+`MeshtasticAccessLayerMessage` overrides this with portnum-aware classification:
+- Portnums NOT in `BRIDGEABLE_PORTNUMS` → `LOCAL_ONLY`
+- Otherwise, uses destination-based classification
+
+### Adding Bridgeable Portnums
+
+To allow new message types to be bridged, add them to `BRIDGEABLE_PORTNUMS` in `src/omnimesh/nodes/meshtastic/message.py`:
+
+```python
+BRIDGEABLE_PORTNUMS = {
+    "TEXT_MESSAGE_APP",
+    "POSITION_APP",  # Add new portnums here
+}
+```
+
+## Thread Safety Considerations
+
+The `LocalNodeCache` is accessed from multiple threads:
+- Meshtastic receive thread (via pubsub callbacks)
+- Async event loop thread (via bridge operations)
+
+When accessing shared state across threads, document the concurrency pattern:
+
+```python
+# NOTE: _local_node_cache is accessed from both this meshtastic receive thread
+# and the async event loop thread (via the bridge, e.g. is_local()). Its
+# implementation must therefore be safe for concurrent use.
+if self._local_node_cache is not None:
+    self._local_node_cache.check(from_id)
+```
 
 ## Testing Patterns
 
@@ -221,6 +298,36 @@ def test_heartbeat_message_serialization_deserialization():
     parsed = BackboneMessage.parse(serialized)
 
     assert parsed._bridge_id == heartbeat._bridge_id
+```
+
+### Async Tests
+
+Use `@pytest.mark.asyncio` for async test functions:
+
+```python
+@pytest.mark.asyncio
+async def test_receive_text_message_calls_handler(self, node_with_handler):
+    """Test async message handling."""
+    packet = {"id": 12345, "fromId": "!abcd1234", ...}
+
+    await node_with_handler._on_meshtastic_receive_async(packet)
+
+    node_with_handler._message_handler.assert_called_once()
+```
+
+### Test Fixtures with Event Loops
+
+For Python 3.14+, use `asyncio.new_event_loop()` instead of `get_event_loop()`:
+
+```python
+@pytest.fixture
+def node_with_handler(self):
+    with patch("omnimesh.nodes.meshtastic.node.pub"):
+        node = MeshtasticAccessNode()
+        node._message_handler = AsyncMock()
+        node._event_loop = asyncio.new_event_loop()  # Not get_event_loop()
+        node._local_node_cache = LocalNodeCache()
+        return node
 ```
 
 ### Integration Tests with Mock Nodes
@@ -244,25 +351,31 @@ await bridge.start()
 | `meshtastic>=2.7.6` | Meshtastic mesh network protocol |
 | `meshcore>=2.2.5` | Meshcore backbone network protocol |
 | `protobuf>=6.33.4` | Message serialization |
+| `pypubsub>=4.0.3` | Meshtastic event handling |
 | `pyyaml>=6.0.3` | Configuration file parsing |
 | `pytest>=9.0.2` | Testing framework |
+| `pytest-asyncio>=0.24.0` | Async test support |
 
 ## Important Files to Review
 
 - `docs/architecture.md` - Detailed system design and packet flow diagrams
-- `src/omnimesh/bridge.py` - Core bridge logic
+- `src/omnimesh/bridge.py` - Core bridge logic and forwarding decisions
 - `src/omnimesh/nodes/node.py` - Node interface definitions
+- `src/omnimesh/nodes/meshtastic/node.py` - Complete Meshtastic integration example
+- `src/omnimesh/nodes/meshtastic/message.py` - Message classification implementation
 - `src/omnimesh/messaging/omnimesh.py` - Message class implementations
 - `protobuf/omnimesh.proto` - Protocol buffer schema
 
 ## Current Project Status
 
-- Core bridge infrastructure implemented
-- Protocol buffer messaging working
-- Mock node testing framework in place
-- Meshtastic node integration started but incomplete
-- Backbone node implementations not yet started
-- Configuration system scaffolded
+- ✅ Core bridge infrastructure implemented
+- ✅ Protocol buffer messaging working
+- ✅ Mock node testing framework in place
+- ✅ Meshtastic node integration complete (serial and TCP)
+- ✅ Message routing with classification-based forwarding
+- ✅ Comprehensive unit test coverage
+- ⬜ Backbone node implementations not yet started
+- ⬜ Configuration system scaffolded but not complete
 
 ## Common Tasks
 
@@ -277,9 +390,20 @@ await bridge.start()
 
 1. Create new module under `src/omnimesh/nodes/`
 2. Extend `AccessNode` or `BackboneNode`
-3. Implement required abstract methods
-4. Create corresponding `NodeConfigParser` if configurable
-5. Register with `ConfigParser`
+3. Implement required abstract methods:
+   - `initialize()` - Called during `__init__`
+   - `_on_start()` / `_on_stop()` - Lifecycle hooks
+   - `send_access_layer_message()` or `send_backbone_message()`
+4. If using sync callbacks, implement sync-to-async bridging pattern
+5. Create corresponding `NodeConfigParser` if configurable
+6. Register with `ConfigParser`
+7. Add comprehensive tests (see `test_meshtastic_node.py` for example)
+
+### Adding New Bridgeable Message Types
+
+1. Add portnum string to `BRIDGEABLE_PORTNUMS` in `src/omnimesh/nodes/meshtastic/message.py`
+2. Add tests for the new classification behavior
+3. Update any documentation
 
 ### Debugging Tips
 
@@ -287,3 +411,12 @@ await bridge.start()
 - Use mock nodes with scripts to simulate specific scenarios
 - Check `_message_cache` for duplicate detection issues
 - Verify Protocol Buffer serialization with unit tests
+- For Meshtastic issues, check packet structure in `_on_meshtastic_receive_async`
+
+## Pitfalls to Avoid
+
+1. **Don't duplicate constants** - Define in one place, import elsewhere
+2. **Don't filter messages in nodes** - Let the bridge handle classification-based decisions
+3. **Don't use `asyncio.get_event_loop()`** in tests - Use `asyncio.new_event_loop()` for Python 3.14+
+4. **Don't block in async methods** - Use sync-to-async bridging for sync callbacks
+5. **Don't forget thread safety** - Document and handle concurrent access to shared state

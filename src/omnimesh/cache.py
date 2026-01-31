@@ -1,4 +1,6 @@
 import time
+from typing import Any
+
 from omnimesh.messaging.omnimesh import AccessLayerMessage
 
 
@@ -33,7 +35,33 @@ class LocalNodeCache:
         else:
             self.local_nodes[node_id] = {'last_seen': time.time()}
         return node
-    
+
+    def is_local(self, node_id: int) -> bool:
+        """Check if a node is in the cache without updating last_seen timestamp.
+
+        Args:
+            node_id: The node ID to check
+
+        Returns:
+            True if the node is in the cache and has not expired, False otherwise.
+        """
+        node = self.local_nodes.get(node_id)
+        if not node:
+            return False
+
+        last_seen = node.get('last_seen')
+        if last_seen is None:
+            # Defensive: treat entries without a valid timestamp as non-local
+            del self.local_nodes[node_id]
+            return False
+
+        current_time = time.time()
+        if current_time - last_seen > self._node_ttl_seconds:
+            # Node has expired; remove it from the cache
+            del self.local_nodes[node_id]
+            return False
+
+        return True
     def flush(self):
         current_time = time.time()
         keys_to_delete = [key for key, value in self.local_nodes.items() if current_time - value['last_seen'] > self._node_ttl_seconds]

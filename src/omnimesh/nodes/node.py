@@ -1,8 +1,12 @@
 from abc import ABC, abstractmethod
 import logging
 import asyncio
+from typing import TYPE_CHECKING
 
 from omnimesh.messaging.omnimesh import AccessLayerMessage, BackboneMessage
+
+if TYPE_CHECKING:
+    from omnimesh.cache import LocalNodeCache
 
 class Node(ABC):
     def __init__(self):
@@ -42,6 +46,7 @@ class Node(ABC):
 
 class AccessNode(Node):
     _message_handler: callable[[AccessLayerMessage], None] = None
+    _local_node_cache: "LocalNodeCache | None" = None
 
     def __init__(self):
         self._logger = logging.getLogger(__name__)
@@ -50,6 +55,15 @@ class AccessNode(Node):
     def set_message_handler(self, handler: callable[[AccessLayerMessage], None]) -> None:
         self._logger.debug(f"Setting message handler [{handler.__name__}] for AccessNode [{self}]")
         self._message_handler = handler
+
+    def set_local_node_cache(self, cache: "LocalNodeCache") -> None:
+        """Set the local node cache for tracking recently seen nodes.
+
+        Args:
+            cache: The LocalNodeCache instance to use
+        """
+        self._logger.debug(f"Setting local node cache for AccessNode [{self}]")
+        self._local_node_cache = cache
 
     @abstractmethod
     async def send_access_layer_message(self, message: AccessLayerMessage) -> None:

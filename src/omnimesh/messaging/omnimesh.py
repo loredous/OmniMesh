@@ -8,6 +8,10 @@ class MessageClassification(Enum):
     BACKBONE_ELIGIBLE = 2
     BROADCAST = 3
 
+# Broadcast address constant (all 1s in 32 bits)
+BROADCAST_ADDRESS = 0xFFFFFFFF
+
+
 @dataclass
 class AccessLayerMessage:
     message_id: int
@@ -15,11 +19,18 @@ class AccessLayerMessage:
     dest_id: int
     rx_timestamp: int
     message: bytes
-    
+
     @property
     def classification(self) -> MessageClassification:
-        return MessageClassification.BROADCAST # Default implementation
-    
+        """Classify message based on destination.
+
+        Returns BROADCAST if dest_id is the broadcast address,
+        otherwise returns BACKBONE_ELIGIBLE.
+        """
+        if self.dest_id == BROADCAST_ADDRESS:
+            return MessageClassification.BROADCAST
+        return MessageClassification.BACKBONE_ELIGIBLE
+
     def __str__(self) -> str:
         return f"AccessLayerMessage(id={self.message_id}, src={self.source_id}, dst={self.dest_id}, ts={self.rx_timestamp}, len={len(self.message)})"
 
