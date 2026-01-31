@@ -36,7 +36,8 @@ OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore
 
 - **OmnimeshBridge** (`src/omnimesh/bridge.py`): Core orchestrator that manages message flow between access and backbone layers. Uses message classification to determine forwarding decisions.
 - **Node Abstractions** (`src/omnimesh/nodes/node.py`): Abstract base classes `Node`, `AccessNode`, `BackboneNode`
-- **MeshtasticAccessNode** (`src/omnimesh/nodes/meshtastic/node.py`): Complete Meshtastic device integration via serial or TCP
+- **MeshtasticAccessNode** (`src/omnimesh/nodes/meshtastic/node.py`): Complete Meshtastic device integration via serial or TCP for access layer
+- **MeshcoreBackboneNode** (`src/omnimesh/nodes/meshcore/node.py`): Complete Meshcore device integration via serial, TCP, or BLE for backbone layer
 - **Message Protocol** (`src/omnimesh/messaging/`): Protocol Buffer-based serialization with classification system
 - **Caching** (`src/omnimesh/cache.py`): `MessageCache` (duplicate suppression) and `LocalNodeCache` (node location tracking)
 
@@ -58,17 +59,22 @@ OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore
 │   │       ├── node.py             # Abstract base classes
 │   │       ├── mock/
 │   │       │   └── node.py         # MockAccessNode, MockBackboneNode for testing
-│   │       └── meshtastic/
-│   │           ├── node.py         # MeshtasticAccessNode - full implementation
-│   │           └── message.py      # MeshtasticAccessLayerMessage, constants, BRIDGEABLE_PORTNUMS
+│   │       ├── meshtastic/
+│   │       │   ├── node.py         # MeshtasticAccessNode - access layer implementation
+│   │       │   └── message.py      # MeshtasticAccessLayerMessage, constants, BRIDGEABLE_PORTNUMS
+│   │       └── meshcore/
+│   │           └── node.py         # MeshcoreBackboneNode - backbone layer implementation
 │   └── tests/
-│       ├── conftest.py             # Pytest configuration (event loop policy)
+│       ├── conftest.py             # Pytest configuration
 │       ├── unit/                   # Unit tests
 │       │   ├── test_bridge.py      # Bridge routing and forwarding tests
 │       │   ├── test_meshtastic_node.py    # Meshtastic node lifecycle/receive/send tests
 │       │   ├── test_meshtastic_message.py # Message classification tests
+│       │   ├── test_meshcore_node.py      # Meshcore backbone node tests
 │       │   └── test_messaging_omnimesh.py # Protocol buffer serialization tests
-│       └── mock_node_scenarios/    # Integration tests with mock nodes
+│       ├── integration/            # Integration tests for component interactions
+│       │   └── test_meshcore_bridge_integration.py
+│       └── mock_node_scenarios/    # End-to-end tests with mock nodes
 │           └── test_basic_mockup.py
 ├── protobuf/
 │   └── omnimesh.proto              # Protocol Buffer definitions
@@ -118,6 +124,9 @@ uv run pytest
 uv run pytest src/tests/unit/
 
 # Run integration tests only
+uv run pytest src/tests/integration/
+
+# Run end-to-end tests with mock nodes
 uv run pytest src/tests/mock_node_scenarios/
 
 # Run with verbose output
@@ -361,8 +370,9 @@ await bridge.start()
 - `docs/architecture.md` - Detailed system design and packet flow diagrams
 - `src/omnimesh/bridge.py` - Core bridge logic and forwarding decisions
 - `src/omnimesh/nodes/node.py` - Node interface definitions
-- `src/omnimesh/nodes/meshtastic/node.py` - Complete Meshtastic integration example
+- `src/omnimesh/nodes/meshtastic/node.py` - Complete Meshtastic access node implementation
 - `src/omnimesh/nodes/meshtastic/message.py` - Message classification implementation
+- `src/omnimesh/nodes/meshcore/node.py` - Complete Meshcore backbone node implementation
 - `src/omnimesh/messaging/omnimesh.py` - Message class implementations
 - `protobuf/omnimesh.proto` - Protocol buffer schema
 
@@ -371,11 +381,12 @@ await bridge.start()
 - ✅ Core bridge infrastructure implemented
 - ✅ Protocol buffer messaging working
 - ✅ Mock node testing framework in place
-- ✅ Meshtastic node integration complete (serial and TCP)
+- ✅ Meshtastic access node integration complete (serial and TCP)
+- ✅ Meshcore backbone node integration complete (serial, TCP, and BLE)
 - ✅ Message routing with classification-based forwarding
-- ✅ Comprehensive unit test coverage
-- ⬜ Backbone node implementations not yet started
+- ✅ Comprehensive test coverage (98 tests: unit, integration, and end-to-end)
 - ⬜ Configuration system scaffolded but not complete
+- ⬜ End-to-end integration testing not yet done
 
 ## Common Tasks
 
