@@ -123,8 +123,11 @@ class TestMeshtasticAccessNodeReceive:
             # The first argument should be the scheduled coroutine
             # and the second argument should be the node's event loop.
             call_args = mock_run.call_args[0]
-            assert asyncio.iscoroutine(call_args[0])
+            coro = call_args[0]
+            assert asyncio.iscoroutine(coro)
             assert call_args[1] is node_with_handler._event_loop
+            # Close the coroutine to prevent "never awaited" warning
+            coro.close()
 
     @pytest.mark.asyncio
     async def test_receive_text_message_calls_handler(self, node_with_handler):

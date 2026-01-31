@@ -65,14 +65,16 @@ OmniMesh is a mesh network expansion system that bridges Meshtastic and Meshcore
 │   │       └── meshcore/
 │   │           └── node.py         # MeshcoreBackboneNode - backbone layer implementation
 │   └── tests/
-│       ├── conftest.py             # Pytest configuration (event loop policy)
+│       ├── conftest.py             # Pytest configuration
 │       ├── unit/                   # Unit tests
 │       │   ├── test_bridge.py      # Bridge routing and forwarding tests
 │       │   ├── test_meshtastic_node.py    # Meshtastic node lifecycle/receive/send tests
 │       │   ├── test_meshtastic_message.py # Message classification tests
 │       │   ├── test_meshcore_node.py      # Meshcore backbone node tests
 │       │   └── test_messaging_omnimesh.py # Protocol buffer serialization tests
-│       └── mock_node_scenarios/    # Integration tests with mock nodes
+│       ├── integration/            # Integration tests for component interactions
+│       │   └── test_meshcore_bridge_integration.py
+│       └── mock_node_scenarios/    # End-to-end tests with mock nodes
 │           └── test_basic_mockup.py
 ├── protobuf/
 │   └── omnimesh.proto              # Protocol Buffer definitions
@@ -122,6 +124,9 @@ uv run pytest
 uv run pytest src/tests/unit/
 
 # Run integration tests only
+uv run pytest src/tests/integration/
+
+# Run end-to-end tests with mock nodes
 uv run pytest src/tests/mock_node_scenarios/
 
 # Run with verbose output
@@ -379,7 +384,7 @@ await bridge.start()
 - ✅ Meshtastic access node integration complete (serial and TCP)
 - ✅ Meshcore backbone node integration complete (serial, TCP, and BLE)
 - ✅ Message routing with classification-based forwarding
-- ✅ Comprehensive unit test coverage (86 tests)
+- ✅ Comprehensive test coverage (98 tests: unit, integration, and end-to-end)
 - ⬜ Configuration system scaffolded but not complete
 - ⬜ End-to-end integration testing not yet done
 
