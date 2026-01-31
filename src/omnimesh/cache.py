@@ -43,10 +43,25 @@ class LocalNodeCache:
             node_id: The node ID to check
 
         Returns:
-            True if the node is in the cache, False otherwise
+            True if the node is in the cache and has not expired, False otherwise.
         """
-        return node_id in self.local_nodes
+        node = self.local_nodes.get(node_id)
+        if not node:
+            return False
 
+        last_seen = node.get('last_seen')
+        if last_seen is None:
+            # Defensive: treat entries without a valid timestamp as non-local
+            del self.local_nodes[node_id]
+            return False
+
+        current_time = time.time()
+        if current_time - last_seen > self._node_ttl_seconds:
+            # Node has expired; remove it from the cache
+            del self.local_nodes[node_id]
+            return False
+
+        return True
     def flush(self):
         current_time = time.time()
         keys_to_delete = [key for key, value in self.local_nodes.items() if current_time - value['last_seen'] > self._node_ttl_seconds]
