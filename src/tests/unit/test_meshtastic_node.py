@@ -95,9 +95,13 @@ class TestMeshtasticAccessNodeReceive:
         with patch("omnimesh.nodes.meshtastic.node.pub"):
             node = MeshtasticAccessNode()
             node._message_handler = AsyncMock()
-            node._event_loop = asyncio.new_event_loop()
+            loop = asyncio.new_event_loop()
+            node._event_loop = loop
             node._local_node_cache = LocalNodeCache()
-            return node
+            try:
+                yield node
+            finally:
+                loop.close()
 
     def test_receive_schedules_async_handler(self, node_with_handler):
         """Sync receive wrapper should schedule async handler on event loop."""
