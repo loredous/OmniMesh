@@ -9,9 +9,13 @@ dependencies = [
     "meshtastic>=2.7.6",
     "protobuf>=6.33.4",
     "pypubsub>=4.0.3",
+    "pyyaml>=6.0.3",
+]
+
+[project.optional-dependencies]
+test = [
     "pytest>=9.0.2",
     "pytest-asyncio>=0.24.0",
-    "pyyaml>=6.0.3",
 ]
 
 [project.scripts]
