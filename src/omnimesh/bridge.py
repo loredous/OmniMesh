@@ -107,7 +107,13 @@ class OmnimeshBridge:
         import hashlib
         payload_hash = hashlib.sha256(message._payload_data).hexdigest()[:16]
         msg_id_str = f"{message._source_bridge_id}:{message._timestamp}:{message._access_layer_source}:{message._access_layer_destination}:{payload_hash}"
-        robust_message_id = hash(msg_id_str)
+        # Use SHA256 for deterministic hashing across different Python processes
+        # Convert first 8 bytes of hash to int for a stable message ID
+        robust_message_id = int.from_bytes(
+            hashlib.sha256(msg_id_str.encode('utf-8')).digest()[:8],
+            byteorder='big',
+            signed=True
+        )
 
         # Convert backbone message to AccessLayerMessage for cache check
         access_message = AccessLayerMessage(
