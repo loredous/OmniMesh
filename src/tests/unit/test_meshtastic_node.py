@@ -95,12 +95,12 @@ class TestMeshtasticAccessNodeReceive:
         with patch("omnimesh.nodes.meshtastic.node.pub"):
             node = MeshtasticAccessNode()
             node._message_handler = AsyncMock()
-            node._event_loop = asyncio.get_event_loop()
+            node._event_loop = asyncio.new_event_loop()
             node._local_node_cache = LocalNodeCache()
             return node
 
-    def test_receive_text_message_creates_access_layer_message(self, node_with_handler):
-        """Receiving TEXT_MESSAGE_APP should create MeshtasticAccessLayerMessage."""
+    def test_receive_schedules_async_handler(self, node_with_handler):
+        """Sync receive wrapper should schedule async handler on event loop."""
         packet = {
             "id": 12345,
             "fromId": "!abcd1234",
@@ -122,7 +122,31 @@ class TestMeshtasticAccessNodeReceive:
             assert asyncio.iscoroutine(call_args[0])
             assert call_args[1] is node_with_handler._event_loop
 
-    def test_receive_text_message_updates_local_cache(self, node_with_handler):
+    @pytest.mark.asyncio
+    async def test_receive_text_message_calls_handler(self, node_with_handler):
+        """Receiving TEXT_MESSAGE_APP should call message handler."""
+        packet = {
+            "id": 12345,
+            "fromId": "!abcd1234",
+            "toId": "^all",
+            "decoded": {
+                "portnum": "TEXT_MESSAGE_APP",
+                "payload": b"Hello world",
+            },
+        }
+
+        await node_with_handler._on_meshtastic_receive_async(packet)
+
+        # Verify handler was called with the message
+        node_with_handler._message_handler.assert_called_once()
+        call_args = node_with_handler._message_handler.call_args[0]
+        msg = call_args[0]
+        assert isinstance(msg, MeshtasticAccessLayerMessage)
+        assert msg.message_id == 12345
+        assert msg.source_id == 0xABCD1234
+
+    @pytest.mark.asyncio
+    async def test_receive_text_message_updates_local_cache(self, node_with_handler):
         """Receiving a message should update local node cache with source."""
         packet = {
             "id": 12345,
@@ -134,14 +158,14 @@ class TestMeshtasticAccessNodeReceive:
             },
         }
 
-        with patch("asyncio.run_coroutine_threadsafe"):
-            node_with_handler._on_meshtastic_receive(packet, MagicMock())
+        await node_with_handler._on_meshtastic_receive_async(packet)
 
         # Check that source node was added to cache
         assert node_with_handler._local_node_cache.is_local(0xABCD1234)
 
-    def test_receive_ignores_non_text_messages(self, node_with_handler):
-        """Non-TEXT_MESSAGE_APP packets should be ignored."""
+    @pytest.mark.asyncio
+    async def test_receive_forwards_all_portnums_to_handler(self, node_with_handler):
+        """All decoded packets should be forwarded; classification handles filtering."""
         packet = {
             "id": 12345,
             "fromId": "!abcd1234",
@@ -152,11 +176,15 @@ class TestMeshtasticAccessNodeReceive:
             },
         }
 
-        with patch("asyncio.run_coroutine_threadsafe") as mock_run:
-            node_with_handler._on_meshtastic_receive(packet, MagicMock())
-            mock_run.assert_not_called()
+        await node_with_handler._on_meshtastic_receive_async(packet)
 
-    def test_receive_ignores_undecoded_packets(self, node_with_handler):
+        # Handler should be called - classification determines if it's bridgeable
+        node_with_handler._message_handler.assert_called_once()
+        msg = node_with_handler._message_handler.call_args[0][0]
+        assert msg.portnum == "POSITION_APP"
+
+    @pytest.mark.asyncio
+    async def test_receive_ignores_undecoded_packets(self, node_with_handler):
         """Packets without 'decoded' field should be ignored."""
         packet = {
             "id": 12345,
@@ -165,11 +193,12 @@ class TestMeshtasticAccessNodeReceive:
             # No 'decoded' field
         }
 
-        with patch("asyncio.run_coroutine_threadsafe") as mock_run:
-            node_with_handler._on_meshtastic_receive(packet, MagicMock())
-            mock_run.assert_not_called()
+        await node_with_handler._on_meshtastic_receive_async(packet)
 
-    def test_receive_handles_integer_ids(self, node_with_handler):
+        node_with_handler._message_handler.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_receive_handles_integer_ids(self, node_with_handler):
         """Node IDs as integers should be handled correctly."""
         packet = {
             "id": 12345,
@@ -181,12 +210,12 @@ class TestMeshtasticAccessNodeReceive:
             },
         }
 
-        with patch("asyncio.run_coroutine_threadsafe"):
-            node_with_handler._on_meshtastic_receive(packet, MagicMock())
+        await node_with_handler._on_meshtastic_receive_async(packet)
 
         assert node_with_handler._local_node_cache.is_local(0xABCD1234)
 
-    def test_receive_handles_string_payload(self, node_with_handler):
+    @pytest.mark.asyncio
+    async def test_receive_handles_string_payload(self, node_with_handler):
         """String payloads should be encoded to bytes."""
         packet = {
             "id": 12345,
@@ -198,9 +227,11 @@ class TestMeshtasticAccessNodeReceive:
             },
         }
 
-        with patch("asyncio.run_coroutine_threadsafe") as mock_run:
-            node_with_handler._on_meshtastic_receive(packet, MagicMock())
-            mock_run.assert_called_once()
+        await node_with_handler._on_meshtastic_receive_async(packet)
+
+        node_with_handler._message_handler.assert_called_once()
+        msg = node_with_handler._message_handler.call_args[0][0]
+        assert msg.message == b"Hello string"
 
 
 class TestMeshtasticAccessNodeSend:
@@ -291,11 +322,12 @@ class TestMeshtasticAccessNodeIdConversion:
         with patch("omnimesh.nodes.meshtastic.node.pub"):
             node = MeshtasticAccessNode()
             node._message_handler = AsyncMock()
-            node._event_loop = asyncio.get_event_loop()
+            node._event_loop = asyncio.new_event_loop()
             node._local_node_cache = LocalNodeCache()
             return node
 
-    def test_hex_string_id_with_bang(self, node):
+    @pytest.mark.asyncio
+    async def test_hex_string_id_with_bang(self, node):
         """IDs like '!abcd1234' should be converted to integers."""
         packet = {
             "id": 1,
@@ -307,12 +339,15 @@ class TestMeshtasticAccessNodeIdConversion:
             },
         }
 
-        with patch("asyncio.run_coroutine_threadsafe"):
-            node._on_meshtastic_receive(packet, MagicMock())
+        await node._on_meshtastic_receive_async(packet)
 
         assert node._local_node_cache.is_local(0x12345678)
+        # Verify dest_id was converted correctly
+        msg = node._message_handler.call_args[0][0]
+        assert msg.dest_id == 0x87654321
 
-    def test_broadcast_string_all(self, node):
+    @pytest.mark.asyncio
+    async def test_broadcast_string_all(self, node):
         """'^all' should be converted to broadcast address."""
         packet = {
             "id": 1,
@@ -324,6 +359,8 @@ class TestMeshtasticAccessNodeIdConversion:
             },
         }
 
-        # This should not raise
-        with patch("asyncio.run_coroutine_threadsafe"):
-            node._on_meshtastic_receive(packet, MagicMock())
+        await node._on_meshtastic_receive_async(packet)
+
+        # Verify dest_id was converted to broadcast address
+        msg = node._message_handler.call_args[0][0]
+        assert msg.dest_id == MESHTASTIC_BROADCAST_ADDR
