@@ -8,13 +8,13 @@ import meshtastic.serial_interface
 import meshtastic.tcp_interface
 
 from omnimesh.config.config import ConfigParser, NodeConfigParser
-from omnimesh.nodes.meshtastic.message import MeshtasticAccessLayerMessage
+from omnimesh.nodes.meshtastic.message import (
+    MeshtasticAccessLayerMessage,
+    MESHTASTIC_BROADCAST_ADDR,
+    MESHTASTIC_BROADCAST_STR,
+)
 from omnimesh.messaging.omnimesh import AccessLayerMessage
 from omnimesh.nodes.node import AccessNode
-
-
-# Meshtastic broadcast address
-MESHTASTIC_BROADCAST_ADDR = 0xFFFFFFFF
 
 
 class MeshtasticConfigParser(NodeConfigParser):
@@ -29,7 +29,8 @@ class MeshtasticAccessNode(AccessNode):
     """Meshtastic Access Layer Node implementation.
 
     This node connects to a Meshtastic device via serial or TCP and bridges
-    TEXT_MESSAGE_APP messages between the local mesh and the OmniMesh backbone.
+    eligible messages between the local mesh and the OmniMesh backbone.
+    Message eligibility is determined by the message classification.
     """
 
     def __init__(self, connect_method: str = "serial", address: str | None = None):
@@ -91,47 +92,70 @@ class MeshtasticAccessNode(AccessNode):
         """Handle meshtastic connection lost event."""
         self._logger.warning("Meshtastic connection lost")
 
-    def _on_meshtastic_receive(self, packet: dict[str, Any], interface: Any) -> None:
-        """Handle incoming meshtastic packet.
+    async def _on_meshtastic_receive_async(self, packet: dict[str, Any]) -> None:
+        """Async handler for incoming meshtastic packet.
 
-        This method is called synchronously by the meshtastic library's pubsub.
-        We filter for TEXT_MESSAGE_APP messages and forward them to the bridge.
+        This method processes decoded packets and forwards them to the bridge.
+        Message classification determines which packets are eligible for bridging.
 
         Args:
             packet: The received meshtastic packet dictionary
-            interface: The meshtastic interface that received the packet
         """
         try:
-            # Only process decoded packets with TEXT_MESSAGE_APP portnum
+            # Only process decoded packets
             if "decoded" not in packet:
                 return
 
             decoded = packet["decoded"]
-            if decoded.get("portnum") != "TEXT_MESSAGE_APP":
+
+            # Extract packet fields - validate that source ID exists
+            from_id = packet.get("fromId")
+            if from_id is None:
+                from_id = packet.get("from")
+
+            if from_id is None:
+                self._logger.warning(
+                    f"Dropping meshtastic packet without 'fromId' or 'from': {packet}"
+                )
                 return
 
-            # Extract packet fields
-            from_id = packet.get("fromId", packet.get("from", 0))
-            to_id = packet.get("toId", packet.get("to", MESHTASTIC_BROADCAST_ADDR))
+            to_id = packet.get("toId", packet.get("to", MESHTASTIC_BROADCAST_STR))
 
             # Convert string IDs to integers if needed (meshtastic uses hex strings like "!abcd1234")
             if isinstance(from_id, str):
-                from_id = int(from_id.lstrip("!"), 16) if from_id.startswith("!") else int(from_id, 16)
+                try:
+                    cleaned_from_id = from_id.lstrip("!") if from_id.startswith("!") else from_id
+                    from_id = int(cleaned_from_id, 16)
+                except ValueError:
+                    self._logger.warning(f"Invalid fromId format in packet: {from_id!r}; dropping packet")
+                    return
+
             if isinstance(to_id, str):
-                if to_id == "^all":
+                if to_id == MESHTASTIC_BROADCAST_STR:
                     to_id = MESHTASTIC_BROADCAST_ADDR
                 else:
-                    to_id = int(to_id.lstrip("!"), 16) if to_id.startswith("!") else int(to_id, 16)
+                    try:
+                        cleaned_to_id = to_id.lstrip("!") if to_id.startswith("!") else to_id
+                        to_id = int(cleaned_to_id, 16)
+                    except ValueError:
+                        self._logger.warning(f"Invalid toId format in packet: {to_id!r}; dropping packet")
+                        return
 
             # Get the payload
             payload = decoded.get("payload", b"")
             if isinstance(payload, str):
                 payload = payload.encode("utf-8")
 
-            # Generate a unique message ID from packet ID or hash
-            packet_id = packet.get("id", hash((from_id, to_id, payload, time.time())))
+            # Use the meshtastic packet's unique ID directly for deduplication
+            packet_id = packet.get("id")
+            if packet_id is None:
+                self._logger.warning("Packet missing 'id' field, dropping packet")
+                return
 
             # Update local node cache with the source node
+            # NOTE: _local_node_cache is accessed from both this meshtastic receive thread
+            # and the async event loop thread (via the bridge, e.g. is_local()). Its
+            # implementation must therefore be safe for concurrent use.
             if self._local_node_cache is not None:
                 self._local_node_cache.check(from_id)
 
@@ -149,15 +173,26 @@ class MeshtasticAccessNode(AccessNode):
 
             # Forward to bridge via message handler
             if self._message_handler is not None:
-                # Schedule the async handler on the event loop
-                if self._event_loop is not None:
-                    asyncio.run_coroutine_threadsafe(
-                        self._message_handler(message),
-                        self._event_loop
-                    )
+                await self._message_handler(message)
 
         except Exception as e:
             self._logger.error(f"Error processing meshtastic packet: {e}", exc_info=True)
+
+    def _on_meshtastic_receive(self, packet: dict[str, Any], interface: Any) -> None:
+        """Handle incoming meshtastic packet from pubsub.
+
+        This method is called synchronously by the meshtastic library's pubsub.
+        It schedules the async handler on the event loop.
+
+        Args:
+            packet: The received meshtastic packet dictionary
+            interface: The meshtastic interface that received the packet
+        """
+        if self._event_loop is not None:
+            asyncio.run_coroutine_threadsafe(
+                self._on_meshtastic_receive_async(packet),
+                self._event_loop
+            )
 
     async def send_access_layer_message(self, message: AccessLayerMessage) -> None:
         """Send Access Layer Message to the mesh network.
@@ -176,13 +211,30 @@ class MeshtasticAccessNode(AccessNode):
 
         try:
             # Decode message payload to text
-            text = message.message.decode("utf-8") if isinstance(message.message, bytes) else str(message.message)
+            if isinstance(message.message, bytes):
+                try:
+                    text = message.message.decode("utf-8")
+                except UnicodeDecodeError as ude:
+                    self._logger.error(
+                        f"Failed to decode message payload as UTF-8: {ude}",
+                        exc_info=True,
+                    )
+                    return
+            else:
+                text = str(message.message)
 
             # Determine destination
             if message.dest_id == MESHTASTIC_BROADCAST_ADDR:
-                # Broadcast message
+                # Broadcast message - use ^all
                 self._interface.sendText(text)
             else:
+                # Validate that dest_id is a 32-bit unsigned integer
+                if not isinstance(message.dest_id, int) or not (0 <= message.dest_id <= 0xFFFFFFFF):
+                    self._logger.error(
+                        f"Cannot send message: invalid dest_id '{message.dest_id}' "
+                        f"(must be 32-bit unsigned integer)"
+                    )
+                    return
                 # Direct message to specific node
                 # Convert node ID to hex string format meshtastic expects
                 dest_id_str = f"!{message.dest_id:08x}"

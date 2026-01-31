@@ -6,8 +6,6 @@ from omnimesh.messaging.omnimesh import MessageClassification
 from omnimesh.nodes.meshtastic.message import (
     MeshtasticAccessLayerMessage,
     MESHTASTIC_BROADCAST_ADDR,
-    LOCAL_ONLY_PORTNUMS,
-    BRIDGEABLE_PORTNUMS,
 )
 
 
@@ -38,9 +36,15 @@ class TestMeshtasticAccessLayerMessageClassification:
         )
         assert msg.classification == MessageClassification.BACKBONE_ELIGIBLE
 
-    @pytest.mark.parametrize("portnum", list(LOCAL_ONLY_PORTNUMS))
-    def test_local_only_portnums_are_local_only(self, portnum: str):
-        """Messages with LOCAL_ONLY portnums should be classified as LOCAL_ONLY."""
+    @pytest.mark.parametrize("portnum", [
+        "ROUTING_APP",
+        "NODEINFO_APP",
+        "TRACEROUTE_APP",
+        "ADMIN_APP",
+        "REPLY_APP",
+    ])
+    def test_non_bridgeable_portnums_are_local_only(self, portnum: str):
+        """Messages with non-bridgeable portnums should be classified as LOCAL_ONLY."""
         msg = MeshtasticAccessLayerMessage(
             message_id=3,
             source_id=0x12345678,

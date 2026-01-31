@@ -1,11 +1,10 @@
 """Unit tests for OmnimeshBridge message routing logic."""
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
-from omnimesh.bridge import OmnimeshBridge, BROADCAST_ADDRESS
+from omnimesh.bridge import OmnimeshBridge
 from omnimesh.cache import LocalNodeCache
 from omnimesh.messaging.omnimesh import (
     AccessLayerBackboneMessage,
@@ -14,6 +13,7 @@ from omnimesh.messaging.omnimesh import (
     MessageClassification,
 )
 from omnimesh.nodes.node import AccessNode, BackboneNode
+from omnimesh.nodes.meshtastic.message import MESHTASTIC_BROADCAST_ADDR
 
 
 class MockAccessNodeForBridge(AccessNode):
@@ -61,7 +61,7 @@ class TestBridgeForwardingDecision:
         message = AccessLayerMessage(
             message_id=1,
             source_id=0x12345678,
-            dest_id=BROADCAST_ADDRESS,
+            dest_id=MESHTASTIC_BROADCAST_ADDR,
             rx_timestamp=1000,
             message=b"Hello broadcast",
         )
@@ -114,7 +114,7 @@ class TestBridgeLocalMessageHandling:
         message = AccessLayerMessage(
             message_id=1,
             source_id=0x12345678,
-            dest_id=BROADCAST_ADDRESS,
+            dest_id=MESHTASTIC_BROADCAST_ADDR,
             rx_timestamp=1000,
             message=b"Broadcast",
         )
@@ -134,7 +134,7 @@ class TestBridgeLocalMessageHandling:
         message = AccessLayerMessage(
             message_id=100,
             source_id=0x12345678,
-            dest_id=BROADCAST_ADDRESS,
+            dest_id=MESHTASTIC_BROADCAST_ADDR,
             rx_timestamp=1000,
             message=b"Test",
         )
@@ -155,7 +155,7 @@ class TestBridgeLocalMessageHandling:
         message = MagicMock(spec=AccessLayerMessage)
         message.message_id = 200
         message.source_id = 0x12345678
-        message.dest_id = BROADCAST_ADDRESS
+        message.dest_id = MESHTASTIC_BROADCAST_ADDR
         message.rx_timestamp = 1000
         message.message = b"Test"
         message.classification = MessageClassification.LOCAL_ONLY
@@ -224,7 +224,7 @@ class TestBridgeBackboneMessageHandling:
         backbone_msg = AccessLayerBackboneMessage()
         backbone_msg._message_type = BackboneMessageType.ACCESS_LAYER_MESSAGE
         backbone_msg._access_layer_source = 0x12345678
-        backbone_msg._access_layer_destination = BROADCAST_ADDRESS
+        backbone_msg._access_layer_destination = MESHTASTIC_BROADCAST_ADDR
         backbone_msg._source_bridge_id = 2  # Different bridge
         backbone_msg._timestamp = 1000
         backbone_msg._payload_data = b"From backbone"
@@ -234,7 +234,7 @@ class TestBridgeBackboneMessageHandling:
         assert len(access_node.sent_messages) == 1
         sent_msg = access_node.sent_messages[0]
         assert sent_msg.source_id == 0x12345678
-        assert sent_msg.dest_id == BROADCAST_ADDRESS
+        assert sent_msg.dest_id == MESHTASTIC_BROADCAST_ADDR
         assert sent_msg.message == b"From backbone"
 
     @pytest.mark.asyncio
@@ -245,7 +245,7 @@ class TestBridgeBackboneMessageHandling:
         backbone_msg = AccessLayerBackboneMessage()
         backbone_msg._message_type = BackboneMessageType.ACCESS_LAYER_MESSAGE
         backbone_msg._access_layer_source = 0x12345678
-        backbone_msg._access_layer_destination = BROADCAST_ADDRESS
+        backbone_msg._access_layer_destination = MESHTASTIC_BROADCAST_ADDR
         backbone_msg._source_bridge_id = 2
         backbone_msg._timestamp = 1000
         backbone_msg._payload_data = b"Duplicate test"

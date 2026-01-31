@@ -1,13 +1,8 @@
-import asyncio
-from dataclasses import dataclass
 import logging
 
 from omnimesh.cache import LocalNodeCache, MessageCache
 from omnimesh.messaging.omnimesh import AccessLayerBackboneMessage, AccessLayerMessage, BackboneMessage, BackboneMessageType, MessageClassification
 from omnimesh.nodes.node import AccessNode, BackboneNode
-
-# Meshtastic broadcast address (all 1s in 32 bits)
-BROADCAST_ADDRESS = 0xFFFFFFFF
 
 
 class OmnimeshBridge:
@@ -45,8 +40,10 @@ class OmnimeshBridge:
     def _should_forward_to_backbone(self, message: AccessLayerMessage) -> bool:
         """Determine if a message should be forwarded to the backbone.
 
-        Broadcast messages are always forwarded (if not duplicate).
-        Private messages are only forwarded if the destination is NOT in the local node cache.
+        Uses message classification to determine forwarding:
+        - BROADCAST: Always forwarded (if not duplicate)
+        - BACKBONE_ELIGIBLE: Only forwarded if destination is NOT in local node cache
+        - LOCAL_ONLY: Never forwarded (handled earlier in on_local_access_layer_message)
 
         Args:
             message: The access layer message to evaluate
@@ -54,11 +51,11 @@ class OmnimeshBridge:
         Returns:
             True if the message should be forwarded, False otherwise
         """
-        # Broadcast messages are always eligible for forwarding
-        if message.dest_id == BROADCAST_ADDRESS:
+        # Use message classification to determine if broadcast
+        if message.classification == MessageClassification.BROADCAST:
             return True
 
-        # Private messages: only forward if destination is NOT local
+        # For BACKBONE_ELIGIBLE messages, only forward if destination is NOT local
         if self._local_node_cache.is_local(message.dest_id):
             self._logger.debug(f"Destination {message.dest_id} is local, not forwarding to backbone")
             return False
@@ -104,9 +101,17 @@ class OmnimeshBridge:
         Args:
             message: The AccessLayerBackboneMessage to handle
         """
+        # Generate a deterministic message ID for cache checking
+        # Combine source bridge ID, timestamp, source node, dest node, and payload hash
+        # to create a unique identifier that's consistent across nodes
+        import hashlib
+        payload_hash = hashlib.sha256(message._payload_data).hexdigest()[:16]
+        msg_id_str = f"{message._source_bridge_id}:{message._timestamp}:{message._access_layer_source}:{message._access_layer_destination}:{payload_hash}"
+        robust_message_id = hash(msg_id_str)
+
         # Convert backbone message to AccessLayerMessage for cache check
         access_message = AccessLayerMessage(
-            message_id=hash((message._access_layer_source, message._timestamp, message._payload_data)),
+            message_id=robust_message_id,
             source_id=message._access_layer_source,
             dest_id=message._access_layer_destination,
             rx_timestamp=message._timestamp,

@@ -1,18 +1,17 @@
 """Unit tests for MeshtasticAccessNode."""
 
 import asyncio
-import time
 from unittest.mock import MagicMock, patch, AsyncMock
 
 import pytest
 
 from omnimesh.cache import LocalNodeCache
 from omnimesh.messaging.omnimesh import AccessLayerMessage
-from omnimesh.nodes.meshtastic.node import (
-    MeshtasticAccessNode,
+from omnimesh.nodes.meshtastic.node import MeshtasticAccessNode
+from omnimesh.nodes.meshtastic.message import (
+    MeshtasticAccessLayerMessage,
     MESHTASTIC_BROADCAST_ADDR,
 )
-from omnimesh.nodes.meshtastic.message import MeshtasticAccessLayerMessage
 
 
 class TestMeshtasticAccessNodeInit:
@@ -115,11 +114,13 @@ class TestMeshtasticAccessNodeReceive:
         with patch("asyncio.run_coroutine_threadsafe") as mock_run:
             node_with_handler._on_meshtastic_receive(packet, MagicMock())
 
-            # Verify handler was called
+            # Verify handler was scheduled on the event loop
             mock_run.assert_called_once()
+            # The first argument should be the scheduled coroutine
+            # and the second argument should be the node's event loop.
             call_args = mock_run.call_args[0]
-            # The first argument is the coroutine - we can't easily inspect it
-            # but we can verify it was scheduled
+            assert asyncio.iscoroutine(call_args[0])
+            assert call_args[1] is node_with_handler._event_loop
 
     def test_receive_text_message_updates_local_cache(self, node_with_handler):
         """Receiving a message should update local node cache with source."""

@@ -6,16 +6,10 @@ from omnimesh.messaging.omnimesh import AccessLayerMessage, MessageClassificatio
 # Meshtastic broadcast address (all 1s in 32 bits)
 MESHTASTIC_BROADCAST_ADDR = 0xFFFFFFFF
 
-# Portnums that should never be bridged to backbone
-LOCAL_ONLY_PORTNUMS = {
-    "ROUTING_APP",
-    "NODEINFO_APP",
-    "TRACEROUTE_APP",
-    "ADMIN_APP",
-    "REPLY_APP",
-}
+# Meshtastic uses "^all" string for broadcast destination
+MESHTASTIC_BROADCAST_STR = "^all"
 
-# Portnums eligible for bridging
+# Portnums eligible for bridging to backbone
 BRIDGEABLE_PORTNUMS = {
     "TEXT_MESSAGE_APP",
 }
@@ -35,15 +29,11 @@ class MeshtasticAccessLayerMessage(AccessLayerMessage):
         """Classify the message for routing decisions.
 
         Returns:
-            LOCAL_ONLY: For routing, nodeinfo, traceroute, admin messages
-            BROADCAST: For broadcast text messages
-            BACKBONE_ELIGIBLE: For private/direct text messages
+            LOCAL_ONLY: For any portnum not in BRIDGEABLE_PORTNUMS
+            BROADCAST: For broadcast messages with bridgeable portnums
+            BACKBONE_ELIGIBLE: For private/direct messages with bridgeable portnums
         """
-        # Check if portnum is in the local-only set
-        if self.portnum in LOCAL_ONLY_PORTNUMS:
-            return MessageClassification.LOCAL_ONLY
-
-        # Check if portnum is bridgeable
+        # Only portnums explicitly in BRIDGEABLE_PORTNUMS are eligible for backbone
         if self.portnum not in BRIDGEABLE_PORTNUMS:
             return MessageClassification.LOCAL_ONLY
 
