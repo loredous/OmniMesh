@@ -189,11 +189,27 @@ class MeshtasticAccessNode(AccessNode):
             interface: The meshtastic interface that received the packet
         """
         if self._event_loop is not None:
-            asyncio.run_coroutine_threadsafe(
+            future = asyncio.run_coroutine_threadsafe(
                 self._on_meshtastic_receive_async(packet),
                 self._event_loop
             )
 
+            def _log_future_exception(fut) -> None:
+                try:
+                    exc = fut.exception()
+                    if exc is not None:
+                        self._logger.error(
+                            "Unhandled exception in _on_meshtastic_receive_async",
+                            exc_info=exc,
+                        )
+                except Exception as callback_exc:
+                    self._logger.error(
+                        "Error while checking future from _on_meshtastic_receive_async: %s",
+                        callback_exc,
+                        exc_info=True,
+                    )
+
+            future.add_done_callback(_log_future_exception)
     async def send_access_layer_message(self, message: AccessLayerMessage) -> None:
         """Send Access Layer Message to the mesh network.
 
