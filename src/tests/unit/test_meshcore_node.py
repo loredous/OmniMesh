@@ -465,7 +465,7 @@ class TestMeshcoreBackboneNodeAddressParser:
     def test_parse_tcp_address_ipv6(self, node):
         """IPv6 addresses should be parsed correctly."""
         host, port = node._parse_tcp_address("[::1]:4403")
-        assert host == "[::1]"
+        assert host == "::1"
         assert port == 4403
 
     def test_parse_invalid_tcp_address_no_port(self, node):
@@ -477,6 +477,27 @@ class TestMeshcoreBackboneNodeAddressParser:
         """Address with invalid port should raise ValueError."""
         with pytest.raises(ValueError, match="Invalid port number"):
             node._parse_tcp_address("192.168.1.100:notaport")
+
+    def test_parse_ipv6_without_brackets_rejected(self, node):
+        """IPv6 addresses without brackets should be rejected as ambiguous."""
+        with pytest.raises(ValueError, match="Ambiguous address format.*IPv6 addresses must use bracket notation"):
+            node._parse_tcp_address("::1:4403")
+
+    def test_parse_ipv6_malformed_brackets(self, node):
+        """IPv6 addresses with malformed brackets should raise ValueError."""
+        with pytest.raises(ValueError, match="Invalid IPv6 address format"):
+            node._parse_tcp_address("[::1")
+
+    def test_parse_ipv6_missing_port(self, node):
+        """IPv6 addresses without port after brackets should raise ValueError."""
+        with pytest.raises(ValueError, match="Invalid IPv6 address format"):
+            node._parse_tcp_address("[::1]")
+
+    def test_parse_ipv6_full_address(self, node):
+        """Full IPv6 addresses should be parsed correctly."""
+        host, port = node._parse_tcp_address("[2001:0db8:85a3:0000:0000:8a2e:0370:7334]:8080")
+        assert host == "2001:0db8:85a3:0000:0000:8a2e:0370:7334"
+        assert port == 8080
 
 
 class TestMeshcoreConfigParser:
