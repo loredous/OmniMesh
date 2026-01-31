@@ -6,7 +6,6 @@ to communicate between OmniMesh bridge nodes.
 
 import base64
 import time
-from typing import Any
 
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
@@ -27,6 +26,10 @@ class MeshcoreConfigParser(NodeConfigParser):
         "connect_method": str,
         "address": str,
     }
+    _optional_fields = {
+        "ble_pin": str,
+        "channel": str,
+    }
 
 
 class MeshcoreBackboneNode(BackboneNode):
@@ -46,6 +49,7 @@ class MeshcoreBackboneNode(BackboneNode):
         connect_method: str = "serial",
         address: str | None = None,
         ble_pin: str | None = None,
+        channel: str = "omnimesh",
     ):
         """Initialize a MeshcoreBackboneNode.
 
@@ -55,10 +59,12 @@ class MeshcoreBackboneNode(BackboneNode):
                      IP:port for TCP (e.g., "192.168.1.100:4403"),
                      or MAC address for BLE (e.g., "AA:BB:CC:DD:EE:FF").
             ble_pin: Optional PIN for BLE pairing.
+            channel: Channel name for broadcast messages (default: "omnimesh").
         """
         self._connect_method = connect_method
         self._address = address
         self._ble_pin = ble_pin
+        self._channel = channel
         super().__init__()
 
     def initialize(self) -> None:
@@ -75,6 +81,19 @@ class MeshcoreBackboneNode(BackboneNode):
     async def _on_start(self) -> None:
         """Start the Meshcore interface and subscribe to messages."""
         self._logger.info("Starting MeshcoreBackboneNode...")
+
+        # Validate address is set
+        if self._address is None:
+            raise ValueError(
+                f"Address must be set for connection method '{self._connect_method}'"
+            )
+
+        # Validate connection method
+        if self._connect_method not in ("serial", "tcp", "ble"):
+            raise ValueError(
+                f"Unknown connection method '{self._connect_method}'. "
+                f"Must be 'serial', 'tcp', or 'ble'"
+            )
 
         # Create the appropriate interface based on connection method
         if self._connect_method == "tcp":
@@ -164,7 +183,7 @@ class MeshcoreBackboneNode(BackboneNode):
         Args:
             event: The Meshcore event containing the message
         """
-        await self._process_meshcore_message(event, is_channel=False)
+        await self._process_meshcore_message(event)
 
     async def _on_meshcore_channel_message(self, event: Event) -> None:
         """Handle incoming channel/broadcast message from Meshcore.
@@ -172,14 +191,13 @@ class MeshcoreBackboneNode(BackboneNode):
         Args:
             event: The Meshcore event containing the message
         """
-        await self._process_meshcore_message(event, is_channel=True)
+        await self._process_meshcore_message(event)
 
-    async def _process_meshcore_message(self, event: Event, is_channel: bool) -> None:
+    async def _process_meshcore_message(self, event: Event) -> None:
         """Process an incoming Meshcore message.
 
         Args:
             event: The Meshcore event containing the message
-            is_channel: True if this is a channel message, False for direct
         """
         try:
             payload = event.payload
@@ -232,6 +250,11 @@ class MeshcoreBackboneNode(BackboneNode):
             message: The received BackboneMessage
             pubkey: The sender's public key
         """
+        # Guard against missing or empty pubkeys
+        if pubkey is None or pubkey == "":
+            self._logger.debug("Skipping bridge mapping for missing or empty pubkey")
+            return
+
         # Extract bridge ID from message if available
         bridge_id = None
 
@@ -279,32 +302,32 @@ class MeshcoreBackboneNode(BackboneNode):
             )
 
     async def _broadcast_to_all_contacts(self, encoded_message: str) -> None:
-        """Broadcast a message to all known Meshcore contacts.
+        """Broadcast a message to the configured Meshcore channel.
 
         Args:
             encoded_message: The base64-encoded message to send
         """
-        contacts = self._meshcore.contacts
-        if not contacts:
-            self._logger.warning("No contacts available for broadcast")
-            return
+        try:
+            result = await self._meshcore.commands.send_chan_msg(
+                chan=self._channel,
+                msg=encoded_message,
+                timestamp=int(time.time()),
+            )
 
-        self._logger.debug(f"Broadcasting to {len(contacts)} contacts")
-
-        for pubkey, contact_info in contacts.items():
-            try:
-                await self._meshcore.commands.send_msg(
-                    dst=pubkey,
-                    msg=encoded_message,
-                    timestamp=int(time.time()),
-                )
-                self._logger.debug(
-                    f"Broadcast sent to {contact_info.get('adv_name', pubkey[:16])}"
-                )
-            except Exception as e:
+            if result.type == EventType.ERROR:
                 self._logger.error(
-                    f"Failed to send to contact {pubkey[:16]}...: {e}"
+                    f"Failed to broadcast to channel '{self._channel}': {result.payload}"
                 )
+            else:
+                self._logger.debug(
+                    f"Broadcast sent to channel '{self._channel}'"
+                )
+
+        except Exception as e:
+            self._logger.error(
+                f"Error broadcasting to channel '{self._channel}': {e}",
+                exc_info=True,
+            )
 
     async def _send_to_bridge(self, bridge_id: int, encoded_message: str) -> None:
         """Send a message to a specific bridge.

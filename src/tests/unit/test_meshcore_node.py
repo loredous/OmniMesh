@@ -1,16 +1,11 @@
 """Unit tests for MeshcoreBackboneNode."""
 
-import asyncio
 import base64
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from omnimesh.messaging.omnimesh import (
-    AccessLayerBackboneMessage,
-    BackboneMessageType,
-    HeartbeatMessage,
-)
+from omnimesh.messaging.omnimesh import HeartbeatMessage
 from omnimesh.nodes.meshcore.node import (
     MeshcoreBackboneNode,
     MeshcoreConfigParser,
@@ -56,6 +51,20 @@ class TestMeshcoreBackboneNodeInit:
         assert node._connect_method == "ble"
         assert node._address == "AA:BB:CC:DD:EE:FF"
         assert node._ble_pin == "1234"
+
+    def test_init_with_custom_channel(self):
+        """Node should accept custom channel name."""
+        node = MeshcoreBackboneNode(
+            connect_method="serial",
+            address="/dev/ttyUSB0",
+            channel="custom_channel",
+        )
+        assert node._channel == "custom_channel"
+
+    def test_init_default_channel(self):
+        """Node should default to 'omnimesh' channel."""
+        node = MeshcoreBackboneNode()
+        assert node._channel == "omnimesh"
 
 
 class TestMeshcoreBackboneNodeLifecycle:
@@ -170,6 +179,24 @@ class TestMeshcoreBackboneNodeLifecycle:
             assert node._meshcore is None
             assert node._subscriptions == []
 
+    @pytest.mark.asyncio
+    async def test_start_without_address_raises_error(self):
+        """Starting node without address should raise ValueError."""
+        node = MeshcoreBackboneNode(connect_method="serial", address=None)
+
+        with pytest.raises(ValueError, match="Address must be set"):
+            await node.start()
+
+    @pytest.mark.asyncio
+    async def test_start_with_invalid_connect_method_raises_error(self):
+        """Starting node with invalid connect method should raise ValueError."""
+        node = MeshcoreBackboneNode(
+            connect_method="invalid", address="/dev/ttyUSB0"
+        )
+
+        with pytest.raises(ValueError, match="Unknown connection method"):
+            await node.start()
+
 
 class TestMeshcoreBackboneNodeReceive:
     """Tests for MeshcoreBackboneNode message reception."""
@@ -200,7 +227,7 @@ class TestMeshcoreBackboneNodeReceive:
             "msg": encoded,
         }
 
-        await node_with_handler._process_meshcore_message(event, is_channel=False)
+        await node_with_handler._process_meshcore_message(event)
 
         # Handler should be called with the parsed message
         node_with_handler._message_handler.assert_called_once()
@@ -221,7 +248,7 @@ class TestMeshcoreBackboneNodeReceive:
         event = MagicMock()
         event.payload = {"from": pubkey, "msg": encoded}
 
-        await node_with_handler._process_meshcore_message(event, is_channel=False)
+        await node_with_handler._process_meshcore_message(event)
 
         assert node_with_handler._bridge_id_to_pubkey[42] == pubkey
         assert node_with_handler._pubkey_to_bridge_id[pubkey] == 42
@@ -232,7 +259,7 @@ class TestMeshcoreBackboneNodeReceive:
         event = MagicMock()
         event.payload = {}
 
-        await node_with_handler._process_meshcore_message(event, is_channel=False)
+        await node_with_handler._process_meshcore_message(event)
 
         node_with_handler._message_handler.assert_not_called()
 
@@ -245,7 +272,7 @@ class TestMeshcoreBackboneNodeReceive:
             "msg": "This is not a valid backbone message",
         }
 
-        await node_with_handler._process_meshcore_message(event, is_channel=False)
+        await node_with_handler._process_meshcore_message(event)
 
         node_with_handler._message_handler.assert_not_called()
 
@@ -258,9 +285,29 @@ class TestMeshcoreBackboneNodeReceive:
             "msg": "!!!not_valid_base64!!!",
         }
 
-        await node_with_handler._process_meshcore_message(event, is_channel=False)
+        await node_with_handler._process_meshcore_message(event)
 
         node_with_handler._message_handler.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_process_message_with_empty_pubkey_no_mapping(self, node_with_handler):
+        """Messages with empty pubkey should not create bridge mappings."""
+        heartbeat = HeartbeatMessage()
+        heartbeat._bridge_id = 42
+        heartbeat._timestamp = 1234567890
+        serialized = heartbeat.serialize()
+        encoded = base64.b64encode(serialized).decode("ascii")
+
+        event = MagicMock()
+        event.payload = {"from": "", "msg": encoded}
+
+        await node_with_handler._process_meshcore_message(event)
+
+        # Message should still be forwarded to handler
+        node_with_handler._message_handler.assert_called_once()
+        # But bridge mapping should not be created for empty pubkey
+        assert 42 not in node_with_handler._bridge_id_to_pubkey
+        assert "" not in node_with_handler._pubkey_to_bridge_id
 
 
 class TestMeshcoreBackboneNodeSend:
@@ -274,15 +321,12 @@ class TestMeshcoreBackboneNodeSend:
         node._meshcore.is_connected = True
         node._meshcore.commands = MagicMock()
         node._meshcore.commands.send_msg = AsyncMock()
-        node._meshcore.contacts = {
-            "pubkey1": {"adv_name": "Bridge1"},
-            "pubkey2": {"adv_name": "Bridge2"},
-        }
+        node._meshcore.commands.send_chan_msg = AsyncMock()
         return node
 
     @pytest.mark.asyncio
     async def test_send_broadcast_message(self, node_with_interface):
-        """Broadcast messages should be sent to all contacts."""
+        """Broadcast messages should be sent to the configured channel."""
         heartbeat = HeartbeatMessage()
         heartbeat._bridge_id = 1
         heartbeat._timestamp = 1234567890
@@ -291,8 +335,10 @@ class TestMeshcoreBackboneNodeSend:
             heartbeat, MESHCORE_BROADCAST_DEST
         )
 
-        # Should send to both contacts
-        assert node_with_interface._meshcore.commands.send_msg.call_count == 2
+        # Should send to channel
+        node_with_interface._meshcore.commands.send_chan_msg.assert_called_once()
+        call_args = node_with_interface._meshcore.commands.send_chan_msg.call_args
+        assert call_args.kwargs["chan"] == "omnimesh"
 
     @pytest.mark.asyncio
     async def test_send_to_known_bridge(self, node_with_interface):
@@ -320,8 +366,10 @@ class TestMeshcoreBackboneNodeSend:
 
         await node_with_interface.send_backbone_message(heartbeat, 999)
 
-        # Should broadcast to all contacts
-        assert node_with_interface._meshcore.commands.send_msg.call_count == 2
+        # Should broadcast to channel
+        node_with_interface._meshcore.commands.send_chan_msg.assert_called_once()
+        call_args = node_with_interface._meshcore.commands.send_chan_msg.call_args
+        assert call_args.kwargs["chan"] == "omnimesh"
 
     @pytest.mark.asyncio
     async def test_send_without_connection_logs_error(self):
