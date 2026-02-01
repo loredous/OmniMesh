@@ -1,7 +1,7 @@
 [project]
 name = "omnimesh"
 version = "0.1.0"
-description = "Add your description here"
+description = "Flexible mesh network bridging system for intelligent expansion of large area networks"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
