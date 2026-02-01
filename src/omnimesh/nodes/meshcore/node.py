@@ -10,7 +10,7 @@ import time
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
 
-from omnimesh.config.config import ConfigParser, NodeConfigParser
+from omnimesh.config.config import ConfigParser, FieldSpec, NodeConfigParser, ValidationError
 from omnimesh.messaging.omnimesh import BackboneMessage
 from omnimesh.nodes.node import BackboneNode
 
@@ -23,13 +23,52 @@ class MeshcoreConfigParser(NodeConfigParser):
     """Configuration parser for Meshcore backbone nodes."""
 
     _required_fields = {
-        "connect_method": str,
-        "address": str,
+        "connect_method": FieldSpec(
+            field_type=str,
+            description="Connection method: 'serial', 'tcp', or 'ble'",
+            example="serial",
+        ),
+        "address": FieldSpec(
+            field_type=str,
+            description="Device path for serial, 'host:port' for TCP, or MAC address for BLE",
+            example="/dev/ttyUSB1",
+        ),
     }
     _optional_fields = {
-        "ble_pin": str,
-        "channel": str,
+        "ble_pin": FieldSpec(
+            field_type=str,
+            description="PIN for BLE pairing (only used with ble connect_method)",
+            default=None,
+            example="123456",
+        ),
+        "channel": FieldSpec(
+            field_type=str,
+            description="Channel name for broadcast messages",
+            default="omnimesh",
+            example="omnimesh",
+        ),
     }
+
+    def custom_validation(self) -> list[ValidationError]:
+        """Validate Meshcore-specific configuration."""
+        errors = []
+        connect_method = self._config.get("connect_method")
+        if connect_method not in ("serial", "tcp", "ble"):
+            errors.append(
+                ValidationError(
+                    f"connect_method must be 'serial', 'tcp', or 'ble', got '{connect_method}'"
+                )
+            )
+        return errors
+
+    def create_node(self) -> "MeshcoreBackboneNode":
+        """Create a MeshcoreBackboneNode from the parsed configuration."""
+        return MeshcoreBackboneNode(
+            connect_method=self._config["connect_method"],
+            address=self._config["address"],
+            ble_pin=self._config.get("ble_pin"),
+            channel=self._config.get("channel", "omnimesh"),
+        )
 
 
 class MeshcoreBackboneNode(BackboneNode):
@@ -440,4 +479,4 @@ class MeshcoreBackboneNode(BackboneNode):
 
 
 # Register with the configuration system
-ConfigParser.register_backbone_node_type("meshcore", MeshcoreConfigParser())
+ConfigParser.register_backbone_node_type("meshcore", MeshcoreConfigParser)
