@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from yaml import safe_load, dump
+from yaml import safe_load, YAMLError
 
 
 @dataclass
@@ -32,6 +32,11 @@ class NodeConfigParser(ABC):
 
     Subclasses should define _required_fields and _optional_fields as class
     attributes with FieldSpec values for template generation and validation.
+
+    Note:
+        The _required_fields and _optional_fields dictionaries are shared across
+        all instances and should never be modified at runtime. Define them as
+        class attributes with their final values.
     """
 
     _required_fields: dict[str, FieldSpec] = {}
@@ -48,6 +53,21 @@ class NodeConfigParser(ABC):
         """
         self._config = config
 
+    def _check_field_type(self, value: Any, expected_type: type) -> bool:
+        """Check if a value matches the expected type exactly.
+
+        Uses strict type checking to avoid bool being accepted as int
+        (since bool is a subclass of int in Python).
+
+        Args:
+            value: The value to check
+            expected_type: The expected type
+
+        Returns:
+            True if the value matches the expected type
+        """
+        return isinstance(value, expected_type) and type(value) is expected_type
+
     def validate_config(self) -> list[ValidationError]:
         """Validate the parsed configuration.
 
@@ -62,7 +82,7 @@ class NodeConfigParser(ABC):
                 errors.append(
                     ValidationError(f"Missing required field: {field_name}")
                 )
-            elif not isinstance(self._config[field_name], field_spec.field_type):
+            elif not self._check_field_type(self._config[field_name], field_spec.field_type):
                 errors.append(
                     ValidationError(
                         f"Incorrect type for field '{field_name}': "
@@ -74,7 +94,7 @@ class NodeConfigParser(ABC):
         # Check optional fields (if present)
         for field_name, field_spec in self._optional_fields.items():
             if field_name in self._config and self._config[field_name] is not None:
-                if not isinstance(self._config[field_name], field_spec.field_type):
+                if not self._check_field_type(self._config[field_name], field_spec.field_type):
                     errors.append(
                         ValidationError(
                             f"Incorrect type for field '{field_name}': "
@@ -203,8 +223,8 @@ class ConfigParser:
     class methods.
     """
 
-    _access_node_types: dict[str, NodeConfigParser] = {}
-    _backbone_node_types: dict[str, NodeConfigParser] = {}
+    _access_node_types: dict[str, type[NodeConfigParser]] = {}
+    _backbone_node_types: dict[str, type[NodeConfigParser]] = {}
 
     def __init__(self) -> None:
         self._config: ParsedConfig | None = None
@@ -217,7 +237,7 @@ class ConfigParser:
 
         Args:
             type_name: The type name used in configuration files
-            config_parser: The NodeConfigParser instance for this type
+            config_parser: The NodeConfigParser subclass for this type
         """
         cls._access_node_types[type_name] = config_parser
 
@@ -229,7 +249,7 @@ class ConfigParser:
 
         Args:
             type_name: The type name used in configuration files
-            config_parser: The NodeConfigParser instance for this type
+            config_parser: The NodeConfigParser subclass for this type
         """
         cls._backbone_node_types[type_name] = config_parser
 
@@ -250,6 +270,8 @@ class ConfigParser:
                 config_data = safe_load(file)
         except FileNotFoundError:
             return [ValidationError(f"Configuration file not found: {config_file_path}")]
+        except YAMLError as e:
+            return [ValidationError(f"Invalid YAML syntax: {e}")]
         except Exception as e:
             return [ValidationError(f"Error reading configuration file: {e}")]
 
@@ -260,13 +282,13 @@ class ConfigParser:
         if not isinstance(config_data, dict):
             return [ValidationError("Configuration must be a YAML mapping")]
 
-        # Parse bridge_id
+        # Parse bridge_id (use strict type check to reject bool as int)
         if "bridge_id" not in config_data:
             errors.append(ValidationError("Missing required field: bridge_id"))
             bridge_id = 0
         else:
             bridge_id = config_data["bridge_id"]
-            if not isinstance(bridge_id, int):
+            if not isinstance(bridge_id, int) or type(bridge_id) is bool:
                 errors.append(
                     ValidationError(
                         f"bridge_id must be an integer, got {type(bridge_id).__name__}"
@@ -348,11 +370,12 @@ class ConfigParser:
             return errors, None
 
         # Create a fresh parser instance for this node
-        parser_template = type_registry[node_type]
-        if isinstance(parser_template, type) and issubclass(parser_template, NodeConfigParser):
-            parser_class = parser_template
-        else:
-            parser_class = parser_template.__class__
+        parser_class = type_registry[node_type]
+        if not isinstance(parser_class, type) or not issubclass(parser_class, NodeConfigParser):
+            raise TypeError(
+                f"Registered parser for node type '{node_type}' must be a "
+                f"NodeConfigParser subclass, got {type(parser_class)!r}"
+            )
         parser = parser_class()
 
         # Parse and validate
@@ -378,11 +401,16 @@ class ConfigParser:
     def create_bridge(self) -> Any:
         """Create a configured bridge from the parsed configuration.
 
+        This method assumes that :meth:`parse` has been called and that the
+        caller has verified it returned no validation errors. Calling this
+        method after a failed parse may result in a bridge constructed from
+        an incomplete configuration.
+
         Returns:
             A configured OmnimeshBridge instance
 
         Raises:
-            RuntimeError: If configuration has not been parsed or has errors
+            RuntimeError: If configuration has not been parsed
         """
         if self._config is None:
             raise RuntimeError("Configuration has not been parsed")

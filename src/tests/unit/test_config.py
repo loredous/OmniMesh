@@ -1,16 +1,11 @@
 """Tests for the configuration parsing system."""
 
-import os
-import tempfile
-
 import pytest
 
 from omnimesh.config.config import (
     ConfigParser,
     FieldSpec,
     NodeConfigParser,
-    ParsedConfig,
-    ValidationError,
 )
 
 

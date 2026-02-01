@@ -10,7 +10,9 @@ from logging import basicConfig, DEBUG, INFO
 
 from omnimesh.config.config import ConfigParser
 
-# Import node modules to register their config parsers
+# Import node modules to trigger registration of their config parsers.
+# These imports have side effects (calling ConfigParser.register_*_node_type)
+# and must be kept even though the modules are not directly referenced.
 import omnimesh.nodes.meshtastic.node  # noqa: F401
 import omnimesh.nodes.meshcore.node  # noqa: F401
 
@@ -83,12 +85,11 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
         return 1
 
     # Create and start the bridge
+    bridge = None
     try:
         bridge = parser.create_bridge()
         config = parser.get_parsed_config()
-        if config is None:
-            print("Error: Parsed configuration is missing.", file=sys.stderr)
-            return 1
+        # config is guaranteed to be set after successful parse() with no errors
         print(f"Starting OmniMesh bridge (ID: {config.bridge_id})...")
 
         await bridge.start()
@@ -100,13 +101,20 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
         except asyncio.CancelledError:
             pass
 
-        await bridge.stop()
         print("OmniMesh bridge stopped.")
         return 0
 
     except Exception as e:
         print(f"Error running bridge: {e}", file=sys.stderr)
         return 1
+
+    finally:
+        # Ensure bridge cleanup happens even if an exception occurred
+        if bridge is not None:
+            try:
+                await bridge.stop()
+            except Exception:
+                pass  # Ignore cleanup errors
 
 
 def main() -> None:
