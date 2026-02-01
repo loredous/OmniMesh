@@ -53,18 +53,18 @@ class TestMeshcoreBackboneNodeInit:
         assert node._ble_pin == "1234"
 
     def test_init_with_custom_channel(self):
-        """Node should accept custom channel name."""
+        """Node should accept custom channel number."""
         node = MeshcoreBackboneNode(
             connect_method="serial",
             address="/dev/ttyUSB0",
-            channel="custom_channel",
+            channel=5,
         )
-        assert node._channel == "custom_channel"
+        assert node._channel == 5
 
     def test_init_default_channel(self):
-        """Node should default to 'omnimesh' channel."""
+        """Node should default to channel 0."""
         node = MeshcoreBackboneNode()
-        assert node._channel == "omnimesh"
+        assert node._channel == 0
 
 
 class TestMeshcoreBackboneNodeLifecycle:
@@ -338,7 +338,7 @@ class TestMeshcoreBackboneNodeSend:
         # Should send to channel
         node_with_interface._meshcore.commands.send_chan_msg.assert_called_once()
         call_args = node_with_interface._meshcore.commands.send_chan_msg.call_args
-        assert call_args.kwargs["chan"] == "omnimesh"
+        assert call_args.kwargs["chan"] == 0
 
     @pytest.mark.asyncio
     async def test_send_to_known_bridge(self, node_with_interface):
@@ -369,7 +369,7 @@ class TestMeshcoreBackboneNodeSend:
         # Should broadcast to channel
         node_with_interface._meshcore.commands.send_chan_msg.assert_called_once()
         call_args = node_with_interface._meshcore.commands.send_chan_msg.call_args
-        assert call_args.kwargs["chan"] == "omnimesh"
+        assert call_args.kwargs["chan"] == 0
 
     @pytest.mark.asyncio
     async def test_send_without_connection_logs_error(self):

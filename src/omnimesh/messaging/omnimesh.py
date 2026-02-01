@@ -14,6 +14,8 @@ BROADCAST_ADDRESS = 0xFFFFFFFF
 
 @dataclass
 class AccessLayerMessage:
+    """Message from the access layer (local mesh network)."""
+
     message_id: int
     source_id: int
     dest_id: int
@@ -31,8 +33,18 @@ class AccessLayerMessage:
             return MessageClassification.BROADCAST
         return MessageClassification.BACKBONE_ELIGIBLE
 
+    def __repr__(self) -> str:
+        return (
+            f"AccessLayerMessage(message_id={self.message_id}, "
+            f"source_id={self.source_id:#x}, dest_id={self.dest_id:#x}, "
+            f"rx_timestamp={self.rx_timestamp}, message={self.message!r})"
+        )
+
     def __str__(self) -> str:
-        return f"AccessLayerMessage(id={self.message_id}, src={self.source_id}, dst={self.dest_id}, ts={self.rx_timestamp}, len={len(self.message)})"
+        return (
+            f"AccessLayerMessage(id={self.message_id}, src={self.source_id:#x}, "
+            f"dst={self.dest_id:#x}, ts={self.rx_timestamp}, len={len(self.message)})"
+        )
 
 class BackboneMessageType(Enum):
     HEARTBEAT = 0
@@ -42,8 +54,16 @@ class BackboneMessageType(Enum):
     ROUTE_RESPONSE = 4
 
 class BackboneMessage:
+    """Base class for backbone layer messages."""
+
     _message_type: BackboneMessageType | None = None
     _payload: bytes | None = None
+
+    def __repr__(self) -> str:
+        payload_len = len(self._payload) if self._payload else 0
+        return (
+            f"BackboneMessage(type={self._message_type}, payload_len={payload_len})"
+        )
 
     def __str__(self) -> str:
         return f"BackboneMessage(type={self._message_type.name if self._message_type else 'None'})"
@@ -72,9 +92,14 @@ class BackboneMessage:
         ).SerializeToString()
 
 class HeartbeatMessage(BackboneMessage):
+    """Heartbeat message for bridge liveness detection."""
+
     _message_type: BackboneMessageType = BackboneMessageType.HEARTBEAT
     _bridge_id: int
     _timestamp: int
+
+    def __repr__(self) -> str:
+        return f"HeartbeatMessage(bridge_id={self._bridge_id}, timestamp={self._timestamp})"
 
     def __str__(self) -> str:
         return f"HeartbeatMessage(bridge_id={self._bridge_id}, timestamp={self._timestamp})"
@@ -97,6 +122,8 @@ class HeartbeatMessage(BackboneMessage):
         return super().serialize()
     
 class BridgeInfoMessage(BackboneMessage):
+    """Bridge information/advertisement message."""
+
     _message_type: BackboneMessageType = BackboneMessageType.BRIDGE_INFO
     _bridge_id: int
     _name: str
@@ -104,8 +131,18 @@ class BridgeInfoMessage(BackboneMessage):
     _longitude: float
     _latitude: float
 
+    def __repr__(self) -> str:
+        return (
+            f"BridgeInfoMessage(bridge_id={self._bridge_id}, name={self._name!r}, "
+            f"description={self._description!r}, latitude={self._latitude}, "
+            f"longitude={self._longitude})"
+        )
+
     def __str__(self) -> str:
-        return f"BridgeInfoMessage(bridge_id={self._bridge_id}, name='{self._name}', location=({self._latitude}, {self._longitude}))"
+        return (
+            f"BridgeInfoMessage(bridge_id={self._bridge_id}, name='{self._name}', "
+            f"location=({self._latitude}, {self._longitude}))"
+        )
 
     @classmethod
     def parse(cls, data: bytes) -> 'BridgeInfoMessage':
@@ -131,6 +168,8 @@ class BridgeInfoMessage(BackboneMessage):
         return super().serialize()
 
 class AccessLayerBackboneMessage(BackboneMessage):
+    """Access layer message wrapped for backbone transport."""
+
     _message_type: BackboneMessageType = BackboneMessageType.ACCESS_LAYER_MESSAGE
     _access_layer_source: int
     _access_layer_destination: int
@@ -138,8 +177,19 @@ class AccessLayerBackboneMessage(BackboneMessage):
     _timestamp: int
     _payload_data: bytes
 
+    def __repr__(self) -> str:
+        return (
+            f"AccessLayerBackboneMessage(source={self._access_layer_source:#x}, "
+            f"dest={self._access_layer_destination:#x}, bridge_id={self._source_bridge_id}, "
+            f"timestamp={self._timestamp}, payload={self._payload_data!r})"
+        )
+
     def __str__(self) -> str:
-        return f"AccessLayerBackboneMessage(src={self._access_layer_source}, dst={self._access_layer_destination}, bridge={self._source_bridge_id}, ts={self._timestamp}, len={len(self._payload_data)})"
+        return (
+            f"AccessLayerBackboneMessage(src={self._access_layer_source:#x}, "
+            f"dst={self._access_layer_destination:#x}, bridge={self._source_bridge_id}, "
+            f"ts={self._timestamp}, len={len(self._payload_data)})"
+        )
 
     @classmethod
     def parse(cls, data: bytes) -> 'AccessLayerBackboneMessage':
@@ -179,13 +229,25 @@ class AccessLayerBackboneMessage(BackboneMessage):
         return access_layer
 
 class RouteRequestMessage(BackboneMessage):
+    """Request to find a route to an access layer destination."""
+
     _message_type: BackboneMessageType = BackboneMessageType.ROUTE_REQUEST
     _request_id: int
     _source_bridge_id: int
     _access_layer_destination_id: int
 
+    def __repr__(self) -> str:
+        return (
+            f"RouteRequestMessage(request_id={self._request_id}, "
+            f"source_bridge_id={self._source_bridge_id}, "
+            f"access_layer_destination_id={self._access_layer_destination_id:#x})"
+        )
+
     def __str__(self) -> str:
-        return f"RouteRequestMessage(request_id={self._request_id}, src_bridge={self._source_bridge_id}, dst={self._access_layer_destination_id})"
+        return (
+            f"RouteRequestMessage(request_id={self._request_id}, "
+            f"src_bridge={self._source_bridge_id}, dst={self._access_layer_destination_id:#x})"
+        )
 
     @classmethod
     def parse(cls, data: bytes) -> 'RouteRequestMessage':
@@ -207,13 +269,24 @@ class RouteRequestMessage(BackboneMessage):
         return super().serialize()
 
 class RouteResponseMessage(BackboneMessage):
+    """Response to a route request."""
+
     _message_type: BackboneMessageType = BackboneMessageType.ROUTE_RESPONSE
     _request_id: int
     _responding_bridge_id: int
     _last_seen: int
 
+    def __repr__(self) -> str:
+        return (
+            f"RouteResponseMessage(request_id={self._request_id}, "
+            f"responding_bridge_id={self._responding_bridge_id}, last_seen={self._last_seen})"
+        )
+
     def __str__(self) -> str:
-        return f"RouteResponseMessage(request_id={self._request_id}, responding_bridge={self._responding_bridge_id}, last_seen={self._last_seen})"
+        return (
+            f"RouteResponseMessage(request_id={self._request_id}, "
+            f"responding_bridge={self._responding_bridge_id}, last_seen={self._last_seen})"
+        )
 
     @classmethod
     def parse(cls, data: bytes) -> 'RouteResponseMessage':

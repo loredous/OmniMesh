@@ -24,7 +24,8 @@ class FieldSpec:
 class ValidationError(Exception):
     """Raised when configuration validation fails."""
 
-    pass
+    def __repr__(self) -> str:
+        return f"ValidationError({self.args[0]!r})" if self.args else "ValidationError()"
 
 
 class NodeConfigParser(ABC):
@@ -44,6 +45,12 @@ class NodeConfigParser(ABC):
 
     def __init__(self) -> None:
         self._config: dict[str, Any] = {}
+
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}(required_fields={list(self._required_fields.keys())}, "
+            f"optional_fields={list(self._optional_fields.keys())})"
+        )
 
     def parse(self, config: dict[str, Any]) -> None:
         """Parse and store the configuration dictionary.
@@ -228,6 +235,10 @@ class ConfigParser:
 
     def __init__(self) -> None:
         self._config: ParsedConfig | None = None
+
+    def __repr__(self) -> str:
+        config_info = f"bridge_id={self._config.bridge_id}" if self._config else "unparsed"
+        return f"ConfigParser({config_info})"
 
     @classmethod
     def register_access_node_type(

@@ -9,14 +9,23 @@ if TYPE_CHECKING:
     from omnimesh.cache import LocalNodeCache
 
 class Node(ABC):
+    """Abstract base class for all OmniMesh nodes.
+
+    Provides common lifecycle management (start/stop) and logging.
+    """
+
     def __init__(self):
         self._logger = logging.getLogger(__name__)
-        super().__init__()
-        self._logger.debug(f"Initializing node [{self}]")
-        self.initialize()
+        self._event_loop: asyncio.AbstractEventLoop | None = None
         self._running = False
+        super().__init__()
+        self.initialize()
+        self._logger.debug(f"Initialized node: {self!r}")
 
-    def __str__(self):
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(running={self._running})"
+
+    def __str__(self) -> str:
         return f"{self.__class__.__name__}-{id(self)}"
 
     def initialize(self) -> None:
@@ -45,12 +54,24 @@ class Node(ABC):
         pass
 
 class AccessNode(Node):
+    """Abstract base class for access layer nodes.
+
+    Access nodes connect to local mesh networks and forward eligible
+    messages to the backbone.
+    """
+
     _message_handler: Callable[[AccessLayerMessage], Awaitable[None]] | None = None
     _local_node_cache: "LocalNodeCache | None" = None
 
     def __init__(self):
         self._logger = logging.getLogger(__name__)
         super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}(running={self._running}, "
+            f"has_handler={self._message_handler is not None})"
+        )
 
     def set_message_handler(self, handler: Callable[[AccessLayerMessage], Awaitable[None]]) -> None:
         self._logger.debug(f"Setting message handler [{handler.__name__}] for AccessNode [{self}]")
@@ -70,11 +91,23 @@ class AccessNode(Node):
         pass
 
 class BackboneNode(Node):
+    """Abstract base class for backbone layer nodes.
+
+    Backbone nodes connect to the inter-bridge network and forward
+    messages between bridges.
+    """
+
     _message_handler: Callable[[BackboneMessage], Awaitable[None]] | None = None
 
     def __init__(self):
         self._logger = logging.getLogger(__name__)
         super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            f"{self.__class__.__name__}(running={self._running}, "
+            f"has_handler={self._message_handler is not None})"
+        )
 
     def set_message_handler(self, handler: Callable[[BackboneMessage], Awaitable[None]]) -> None:
         self._logger.debug(f"Setting message handler [{handler.__name__}] for BackboneNode [{self}]")

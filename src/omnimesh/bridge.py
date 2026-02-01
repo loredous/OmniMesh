@@ -6,13 +6,32 @@ from omnimesh.nodes.node import AccessNode, BackboneNode
 
 
 class OmnimeshBridge:
+    """Core orchestrator for OmniMesh message bridging.
+
+    Manages message flow between access layer nodes (local mesh) and
+    backbone nodes (inter-bridge network).
+    """
+
     def __init__(self, bridge_id: int):
+        """Initialize the bridge.
+
+        Args:
+            bridge_id: Unique identifier for this bridge
+        """
         self.bridge_id = bridge_id
         self._message_cache = MessageCache()
         self._local_node_cache = LocalNodeCache()
         self._logger = logging.getLogger(__name__)
         self._access_nodes: list[AccessNode] = []
         self._backbone_nodes: list[BackboneNode] = []
+        self._logger.debug(f"OmnimeshBridge initialized: {self!r}")
+
+    def __repr__(self) -> str:
+        return (
+            f"OmnimeshBridge(bridge_id={self.bridge_id}, "
+            f"access_nodes={len(self._access_nodes)}, "
+            f"backbone_nodes={len(self._backbone_nodes)})"
+        )
 
     async def on_local_access_layer_message(self, message: AccessLayerMessage) -> None:
         """Handle incoming message from local access layer

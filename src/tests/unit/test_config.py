@@ -336,7 +336,7 @@ backbone_nodes:
     connect_method: ble
     address: AA:BB:CC:DD:EE:FF
     ble_pin: "123456"
-    channel: custom_channel
+    channel: 5
 """
         path = config_file(content)
         parser = ConfigParser()
@@ -519,7 +519,7 @@ class TestMeshcoreConfigParser:
         assert isinstance(node, MeshcoreBackboneNode)
         assert node._connect_method == "serial"
         assert node._address == "/dev/ttyUSB1"
-        assert node._channel == "omnimesh"
+        assert node._channel == 0
 
     def test_create_node_with_custom_channel(self):
         """Test creating a node with custom channel."""
@@ -530,8 +530,8 @@ class TestMeshcoreConfigParser:
             "type": "meshcore",
             "connect_method": "tcp",
             "address": "192.168.1.100:4403",
-            "channel": "my_channel",
+            "channel": 10,
         })
 
         node = parser.create_node()
-        assert node._channel == "my_channel"
+        assert node._channel == 10

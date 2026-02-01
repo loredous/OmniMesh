@@ -44,8 +44,16 @@ class MeshtasticAccessLayerMessage(AccessLayerMessage):
         # Private/direct message
         return MessageClassification.BACKBONE_ELIGIBLE
 
+    def __repr__(self) -> str:
+        return (
+            f"MeshtasticAccessLayerMessage(message_id={self.message_id}, "
+            f"source_id={self.source_id:#x}, dest_id={self.dest_id:#x}, "
+            f"rx_timestamp={self.rx_timestamp}, portnum={self.portnum!r}, "
+            f"message={self.message!r})"
+        )
+
     def __str__(self) -> str:
         return (
-            f"MeshtasticAccessLayerMessage(id={self.message_id}, src={self.source_id}, "
-            f"dst={self.dest_id}, portnum={self.portnum}, len={len(self.message)})"
+            f"MeshtasticAccessLayerMessage(id={self.message_id}, src={self.source_id:#x}, "
+            f"dst={self.dest_id:#x}, portnum={self.portnum}, len={len(self.message)})"
         )
