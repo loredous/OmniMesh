@@ -5,6 +5,7 @@ This module provides the command-line interface for running an OmniMesh bridge.
 
 import argparse
 import asyncio
+import logging
 import sys
 from logging import basicConfig, DEBUG, INFO
 
@@ -38,7 +39,7 @@ Examples:
     parser.add_argument(
         "-c", "--config",
         metavar="FILE",
-        help="Path to the YAML configuration file",
+        help="Path to the YAML configuration file"
     )
 
     parser.add_argument(
@@ -72,16 +73,19 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
     basicConfig(
         level=log_level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        force=True,
     )
+    logger = logging.getLogger(__name__)
+    logger.debug("Verbose logging enabled")
 
     # Parse configuration
     parser = ConfigParser()
     errors = parser.parse(config_path)
 
     if errors:
-        print("Configuration errors:", file=sys.stderr)
+        logger.error("Configuration errors:")
         for error in errors:
-            print(f"  - {error}", file=sys.stderr)
+            logger.error(f"  - {error}")
         return 1
 
     # Create and start the bridge
@@ -90,7 +94,7 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
         bridge = parser.create_bridge()
         config = parser.get_parsed_config()
         # config is guaranteed to be set after successful parse() with no errors
-        print(f"Starting OmniMesh bridge (ID: {config.bridge_id})...")
+        logger.info(f"Starting OmniMesh bridge (ID: {config.bridge_id})...")
 
         await bridge.start()
 
@@ -101,11 +105,11 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
         except asyncio.CancelledError:
             pass
 
-        print("OmniMesh bridge stopped.")
+        logger.info("OmniMesh bridge stopped.")
         return 0
 
     except Exception as e:
-        print(f"Error running bridge: {e}", file=sys.stderr)
+        logger.error(f"Error running bridge: {e}")
         return 1
 
     finally:

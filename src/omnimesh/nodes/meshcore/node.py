@@ -174,6 +174,8 @@ class MeshcoreBackboneNode(BackboneNode):
                 max_reconnect_attempts=5,
             )
 
+        await self._meshcore.ensure_contacts()
+
         # Subscribe to message events
         contact_sub = self._meshcore.subscribe(
             EventType.CONTACT_MSG_RECV,
@@ -260,19 +262,21 @@ class MeshcoreBackboneNode(BackboneNode):
                 self._logger.warning("Received empty Meshcore message")
                 return
 
+            
             # Get the message content
-            msg_content = payload.get("msg", "")
+            msg_content = payload.get("text", "")
             if not msg_content:
                 self._logger.debug("Received Meshcore message with no content")
                 return
 
+            msg_from, msg_text = msg_content.split(":", 1)
             # Get sender's public key for bridge ID lookup
             from_pubkey = payload.get("from", "")
 
             # Try to decode the message as a BackboneMessage
             try:
                 # Messages are base64 encoded for transport
-                message_bytes = base64.b64decode(msg_content)
+                message_bytes = base64.b64decode(msg_text.strip())
                 backbone_message = BackboneMessage.parse(message_bytes)
             except Exception as e:
                 self._logger.debug(
