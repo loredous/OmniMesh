@@ -190,7 +190,7 @@ class TestMeshcoreMessageHandlerIntegration:
         return MeshcoreBackboneNode(
             connect_method="serial",
             address="/dev/ttyUSB0",
-            channel="omnimesh",
+            channel=0,
         )
 
     @pytest.mark.asyncio

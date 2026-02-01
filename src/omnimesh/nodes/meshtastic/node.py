@@ -36,6 +36,11 @@ class MeshtasticConfigParser(NodeConfigParser):
         ),
     }
 
+    def __repr__(self) -> str:
+        method = self._config.get("connect_method", "unset")
+        address = self._config.get("address", "unset")
+        return f"MeshtasticConfigParser(connect_method={method!r}, address={address!r})"
+
     def custom_validation(self) -> list[ValidationError]:
         """Validate Meshtastic-specific configuration."""
         errors = []
@@ -76,6 +81,12 @@ class MeshtasticAccessNode(AccessNode):
         self._connect_method = connect_method
         self._address = address
         super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            f"MeshtasticAccessNode(connect_method={self._connect_method!r}, "
+            f"address={self._address!r}, running={self._running})"
+        )
 
     def initialize(self) -> None:
         """Initialize node state."""

@@ -42,12 +42,21 @@ class MeshcoreConfigParser(NodeConfigParser):
             example="123456",
         ),
         "channel": FieldSpec(
-            field_type=str,
-            description="Channel name for broadcast messages",
-            default="omnimesh",
-            example="omnimesh",
+            field_type=int,
+            description="Channel number for broadcast messages (0-255)",
+            default=0,
+            example=0,
         ),
     }
+
+    def __repr__(self) -> str:
+        method = self._config.get("connect_method", "unset")
+        address = self._config.get("address", "unset")
+        channel = self._config.get("channel", 0)
+        return (
+            f"MeshcoreConfigParser(connect_method={method!r}, "
+            f"address={address!r}, channel={channel})"
+        )
 
     def custom_validation(self) -> list[ValidationError]:
         """Validate Meshcore-specific configuration."""
@@ -67,7 +76,7 @@ class MeshcoreConfigParser(NodeConfigParser):
             connect_method=self._config["connect_method"],
             address=self._config["address"],
             ble_pin=self._config.get("ble_pin"),
-            channel=self._config.get("channel", "omnimesh"),
+            channel=self._config.get("channel", 0),
         )
 
 
@@ -88,7 +97,7 @@ class MeshcoreBackboneNode(BackboneNode):
         connect_method: str = "serial",
         address: str | None = None,
         ble_pin: str | None = None,
-        channel: str = "omnimesh",
+        channel: int = 0,
     ):
         """Initialize a MeshcoreBackboneNode.
 
@@ -98,13 +107,20 @@ class MeshcoreBackboneNode(BackboneNode):
                      IP:port for TCP (e.g., "192.168.1.100:4403"),
                      or MAC address for BLE (e.g., "AA:BB:CC:DD:EE:FF").
             ble_pin: Optional PIN for BLE pairing.
-            channel: Channel name for broadcast messages (default: "omnimesh").
+            channel: Channel number for broadcast messages (0-255, default: 0).
         """
         self._connect_method = connect_method
         self._address = address
         self._ble_pin = ble_pin
         self._channel = channel
         super().__init__()
+
+    def __repr__(self) -> str:
+        return (
+            f"MeshcoreBackboneNode(connect_method={self._connect_method!r}, "
+            f"address={self._address!r}, channel={self._channel}, "
+            f"running={self._running})"
+        )
 
     def initialize(self) -> None:
         """Initialize node state."""
@@ -349,8 +365,7 @@ class MeshcoreBackboneNode(BackboneNode):
         try:
             result = await self._meshcore.commands.send_chan_msg(
                 chan=self._channel,
-                msg=encoded_message,
-                timestamp=int(time.time()),
+                msg=encoded_message
             )
 
             if result.type == EventType.ERROR:

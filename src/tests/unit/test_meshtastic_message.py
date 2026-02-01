@@ -108,8 +108,8 @@ class TestMeshtasticAccessLayerMessageStr:
         s = str(msg)
         assert "MeshtasticAccessLayerMessage" in s
         assert "id=123" in s
-        assert "src=2882343476" in s  # 0xABCD1234
-        assert "dst=1450766251" in s  # 0x5678EFAB
+        assert "src=0xabcd1234" in s
+        assert "dst=0x5678efab" in s
         assert "portnum=TEXT_MESSAGE_APP" in s
         assert "len=5" in s
 
