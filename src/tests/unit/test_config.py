@@ -8,6 +8,13 @@ from omnimesh.config.config import (
     NodeConfigParser,
 )
 
+# Import node modules to trigger registration of their config parsers.
+# These imports have side effects (calling ConfigParser.register_*_node_type)
+# and must be kept even though the modules are not directly referenced.
+import omnimesh.nodes.console.node  # noqa: F401
+import omnimesh.nodes.meshtastic.node  # noqa: F401
+import omnimesh.nodes.meshcore.node  # noqa: F401
+
 
 class TestFieldSpec:
     """Test the FieldSpec dataclass."""
@@ -535,3 +542,158 @@ class TestMeshcoreConfigParser:
 
         node = parser.create_node()
         assert node._channel == 10
+
+
+class TestSingletonNodeValidation:
+    """Test validation for singleton node types (e.g., console nodes)."""
+
+    @pytest.fixture
+    def config_file(self, tmp_path):
+        """Create a temporary config file with given content."""
+        def _create(content: str) -> str:
+            file_path = tmp_path / "config.yaml"
+            file_path.write_text(content)
+            return str(file_path)
+        return _create
+
+    def test_single_console_access_node_allowed(self, config_file):
+        """Test that a single console access node is allowed."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+backbone_nodes: []
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 0
+
+    def test_multiple_console_access_nodes_rejected(self, config_file):
+        """Test that multiple console access nodes are rejected."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+    node_id: 0x1234
+  - type: console
+    node_id: 0x5678
+backbone_nodes: []
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 1
+        assert "Only one 'console' access node" in str(errors[0])
+        assert "found 2" in str(errors[0])
+
+    def test_single_console_backbone_node_allowed(self, config_file):
+        """Test that a single console backbone node is allowed."""
+        content = """
+bridge_id: 1
+access_nodes: []
+backbone_nodes:
+  - type: console
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 0
+
+    def test_multiple_console_backbone_nodes_rejected(self, config_file):
+        """Test that multiple console backbone nodes are rejected."""
+        content = """
+bridge_id: 1
+access_nodes: []
+backbone_nodes:
+  - type: console
+    bridge_id: 1
+  - type: console
+    bridge_id: 2
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 1
+        assert "Only one 'console' backbone node" in str(errors[0])
+        assert "found 2" in str(errors[0])
+
+    def test_console_access_and_backbone_both_allowed(self, config_file):
+        """Test that one console access and one console backbone are both allowed."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+backbone_nodes:
+  - type: console
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 0
+
+    def test_three_console_access_nodes_reports_count(self, config_file):
+        """Test that error message includes correct count for 3+ nodes."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+  - type: console
+  - type: console
+backbone_nodes: []
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 1
+        assert "found 3" in str(errors[0])
+
+    def test_mixed_node_types_only_rejects_duplicates(self, config_file):
+        """Test that only console duplicates are rejected, not other types."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+  - type: console
+  - type: meshtastic
+    connect_method: serial
+    address: /dev/ttyUSB0
+  - type: meshtastic
+    connect_method: tcp
+    address: 192.168.1.100
+backbone_nodes: []
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        # Only one error: duplicate console access nodes
+        # Multiple meshtastic nodes are allowed
+        assert len(errors) == 1
+        assert "console" in str(errors[0])
+
+    def test_both_access_and_backbone_console_duplicates(self, config_file):
+        """Test that both access and backbone console duplicates are reported."""
+        content = """
+bridge_id: 1
+access_nodes:
+  - type: console
+  - type: console
+backbone_nodes:
+  - type: console
+  - type: console
+"""
+        path = config_file(content)
+        parser = ConfigParser()
+        errors = parser.parse(path)
+
+        assert len(errors) == 2
+        error_text = " ".join(str(e) for e in errors)
+        assert "access node" in error_text
+        assert "backbone node" in error_text

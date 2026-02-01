@@ -335,7 +335,54 @@ class ConfigParser:
                 if parsed_node is not None:
                     parsed.backbone_nodes.append(parsed_node)
 
+        # Validate singleton node types (e.g., console nodes that use stdin)
+        errors.extend(self._validate_singleton_node_types(parsed))
+
         self._config = parsed
+        return errors
+
+    def _validate_singleton_node_types(
+        self, parsed: ParsedConfig
+    ) -> list[ValidationError]:
+        """Validate that singleton node types appear at most once.
+
+        Some node types (like console nodes that read from stdin) can only
+        have one instance per bridge.
+
+        Args:
+            parsed: The parsed configuration to validate
+
+        Returns:
+            List of validation errors for duplicate singleton nodes
+        """
+        errors: list[ValidationError] = []
+
+        # Node types that can only appear once per bridge
+        singleton_access_types = {"console"}
+        singleton_backbone_types = {"console"}
+
+        # Check access nodes
+        for node_type in singleton_access_types:
+            count = sum(1 for n in parsed.access_nodes if n.node_type == node_type)
+            if count > 1:
+                errors.append(
+                    ValidationError(
+                        f"Only one '{node_type}' access node is allowed per bridge "
+                        f"(found {count})"
+                    )
+                )
+
+        # Check backbone nodes
+        for node_type in singleton_backbone_types:
+            count = sum(1 for n in parsed.backbone_nodes if n.node_type == node_type)
+            if count > 1:
+                errors.append(
+                    ValidationError(
+                        f"Only one '{node_type}' backbone node is allowed per bridge "
+                        f"(found {count})"
+                    )
+                )
+
         return errors
 
     def _parse_node_config(

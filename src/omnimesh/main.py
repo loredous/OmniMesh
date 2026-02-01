@@ -6,6 +6,7 @@ This module provides the command-line interface for running an OmniMesh bridge.
 import argparse
 import asyncio
 import sys
+import logging
 from logging import basicConfig, DEBUG, INFO
 
 from omnimesh.config.config import ConfigParser
@@ -13,6 +14,7 @@ from omnimesh.config.config import ConfigParser
 # Import node modules to trigger registration of their config parsers.
 # These imports have side effects (calling ConfigParser.register_*_node_type)
 # and must be kept even though the modules are not directly referenced.
+import omnimesh.nodes.console.node  # noqa: F401
 import omnimesh.nodes.meshtastic.node  # noqa: F401
 import omnimesh.nodes.meshcore.node  # noqa: F401
 
