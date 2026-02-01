@@ -10,7 +10,7 @@ import meshtastic.tcp_interface
 # Type alias for Meshtastic interface types
 MeshtasticInterface = meshtastic.serial_interface.SerialInterface | meshtastic.tcp_interface.TCPInterface
 
-from omnimesh.config.config import ConfigParser, NodeConfigParser
+from omnimesh.config.config import ConfigParser, FieldSpec, NodeConfigParser, ValidationError
 from omnimesh.nodes.meshtastic.message import (
     MeshtasticAccessLayerMessage,
     MESHTASTIC_BROADCAST_ADDR,
@@ -21,11 +21,39 @@ from omnimesh.nodes.node import AccessNode
 
 
 class MeshtasticConfigParser(NodeConfigParser):
-    """Configuration parser for Meshtastic nodes"""
+    """Configuration parser for Meshtastic nodes."""
+
     _required_fields = {
-        "connect_method": str,
-        "address": str
+        "connect_method": FieldSpec(
+            field_type=str,
+            description="Connection method: 'serial' or 'tcp'",
+            example="serial",
+        ),
+        "address": FieldSpec(
+            field_type=str,
+            description="Device path for serial (e.g., '/dev/ttyUSB0') or IP for TCP (e.g., '192.168.1.100')",
+            example="/dev/ttyUSB0",
+        ),
     }
+
+    def custom_validation(self) -> list[ValidationError]:
+        """Validate Meshtastic-specific configuration."""
+        errors = []
+        connect_method = self._config.get("connect_method")
+        if connect_method not in ("serial", "tcp"):
+            errors.append(
+                ValidationError(
+                    f"connect_method must be 'serial' or 'tcp', got '{connect_method}'"
+                )
+            )
+        return errors
+
+    def create_node(self) -> "MeshtasticAccessNode":
+        """Create a MeshtasticAccessNode from the parsed configuration."""
+        return MeshtasticAccessNode(
+            connect_method=self._config["connect_method"],
+            address=self._config["address"],
+        )
 
 
 class MeshtasticAccessNode(AccessNode):
@@ -265,4 +293,4 @@ class MeshtasticAccessNode(AccessNode):
             self._logger.error(f"Error sending message to mesh: {e}", exc_info=True)
 
 
-ConfigParser.register_access_node_type("meshtastic", MeshtasticConfigParser)
+ConfigParser.register_access_node_type("meshtastic", MeshtasticConfigParser())

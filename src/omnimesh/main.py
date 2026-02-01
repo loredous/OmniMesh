@@ -1,30 +1,135 @@
+"""OmniMesh CLI entry point.
+
+This module provides the command-line interface for running an OmniMesh bridge.
+"""
+
+import argparse
 import asyncio
-import time
-from omnimesh.bridge import OmnimeshBridge
-from omnimesh.messaging.omnimesh import AccessLayerMessage
-from omnimesh.nodes.mock.node import MockAccessNode, MockBackboneNode
-from logging import basicConfig, DEBUG
+import sys
+from logging import basicConfig, DEBUG, INFO
+
+from omnimesh.config.config import ConfigParser
+
+# Import node modules to register their config parsers
+import omnimesh.nodes.meshtastic.node  # noqa: F401
+import omnimesh.nodes.meshcore.node  # noqa: F401
 
 
-def main():
-    basicConfig(level=DEBUG)
-    asyncio.run(run_bridge())
+def parse_args() -> argparse.Namespace:
+    """Parse command-line arguments.
+
+    Returns:
+        Parsed arguments namespace
+    """
+    parser = argparse.ArgumentParser(
+        prog="omnimesh",
+        description="OmniMesh - Bridge Meshtastic and Meshcore mesh networks",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  omnimesh --config bridge.yaml          Run with a configuration file
+  omnimesh --generate-config-template    Output a configuration template
+  omnimesh -t > bridge.yaml              Save template to a file
+        """,
+    )
+
+    parser.add_argument(
+        "-c", "--config",
+        metavar="FILE",
+        help="Path to the YAML configuration file",
+    )
+
+    parser.add_argument(
+        "-t", "--generate-config-template",
+        action="store_true",
+        dest="generate_template",
+        help="Output a configuration template with all node types and exit",
+    )
+
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="Enable verbose (debug) logging",
+    )
+
+    return parser.parse_args()
 
 
-access_script = {
-    1: AccessLayerMessage(message_id=1, source_id=100, dest_id=200, rx_timestamp=int(time.time()), message=b"Access Message at t=1"),
-    3: AccessLayerMessage(message_id=3, source_id=100, dest_id=200, rx_timestamp=int(time.time()), message=b"Access Message at t=3"),
-    5: AccessLayerMessage(message_id=5, source_id=100, dest_id=200, rx_timestamp=int(time.time()), message=b"Access Message at t=5"),
-}
+async def run_bridge(config_path: str, verbose: bool = False) -> int:
+    """Run the OmniMesh bridge with the given configuration.
+
+    Args:
+        config_path: Path to the configuration file
+        verbose: Enable debug logging
+
+    Returns:
+        Exit code (0 for success, non-zero for error)
+    """
+    # Configure logging
+    log_level = DEBUG if verbose else INFO
+    basicConfig(
+        level=log_level,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    # Parse configuration
+    parser = ConfigParser()
+    errors = parser.parse(config_path)
+
+    if errors:
+        print("Configuration errors:", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        return 1
+
+    # Create and start the bridge
+    try:
+        bridge = parser.create_bridge()
+        print(f"Starting OmniMesh bridge (ID: {parser.get_parsed_config().bridge_id})...")
+
+        await bridge.start()
+
+        # Run until interrupted
+        try:
+            while True:
+                await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            pass
+
+        await bridge.stop()
+        print("OmniMesh bridge stopped.")
+        return 0
+
+    except Exception as e:
+        print(f"Error running bridge: {e}", file=sys.stderr)
+        return 1
 
 
+def main() -> None:
+    """Main entry point for the OmniMesh CLI."""
+    args = parse_args()
 
-async def run_bridge():
-    test_bridge = OmnimeshBridge(bridge_id=1)
-    access_node = MockAccessNode()
-    access_node.set_mock_script(access_script)
-    test_bridge.add_access_node(access_node)
-    test_bridge.add_backbone_node(MockBackboneNode())
-    await test_bridge.start()
-    await asyncio.sleep(10)
-    await test_bridge.stop()
+    # Handle template generation
+    if args.generate_template:
+        template = ConfigParser.generate_template()
+        print(template)
+        sys.exit(0)
+
+    # Check for config file
+    if args.config is None:
+        print("Error: No configuration file specified.", file=sys.stderr)
+        print("Use --config FILE to specify a configuration file,", file=sys.stderr)
+        print("or --generate-config-template to create a template.", file=sys.stderr)
+        sys.exit(1)
+
+    # Run the bridge
+    try:
+        exit_code = asyncio.run(run_bridge(args.config, args.verbose))
+        sys.exit(exit_code)
+    except KeyboardInterrupt:
+        print("\nInterrupted by user.")
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
