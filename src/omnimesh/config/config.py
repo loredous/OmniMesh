@@ -211,7 +211,7 @@ class ConfigParser:
 
     @classmethod
     def register_access_node_type(
-        cls, type_name: str, config_parser: NodeConfigParser
+        cls, type_name: str, config_parser: type[NodeConfigParser]
     ) -> None:
         """Register an access node type with its configuration parser.
 
@@ -223,7 +223,7 @@ class ConfigParser:
 
     @classmethod
     def register_backbone_node_type(
-        cls, type_name: str, config_parser: NodeConfigParser
+        cls, type_name: str, config_parser: type[NodeConfigParser]
     ) -> None:
         """Register a backbone node type with its configuration parser.
 
@@ -349,7 +349,11 @@ class ConfigParser:
 
         # Create a fresh parser instance for this node
         parser_template = type_registry[node_type]
-        parser = parser_template.__class__()
+        if isinstance(parser_template, type) and issubclass(parser_template, NodeConfigParser):
+            parser_class = parser_template
+        else:
+            parser_class = parser_template.__class__
+        parser = parser_class()
 
         # Parse and validate
         parser.parse(node_config)

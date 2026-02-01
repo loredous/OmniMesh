@@ -293,4 +293,4 @@ class MeshtasticAccessNode(AccessNode):
             self._logger.error(f"Error sending message to mesh: {e}", exc_info=True)
 
 
-ConfigParser.register_access_node_type("meshtastic", MeshtasticConfigParser())
+ConfigParser.register_access_node_type("meshtastic", MeshtasticConfigParser)

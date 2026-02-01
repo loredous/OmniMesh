@@ -479,4 +479,4 @@ class MeshcoreBackboneNode(BackboneNode):
 
 
 # Register with the configuration system
-ConfigParser.register_backbone_node_type("meshcore", MeshcoreConfigParser())
+ConfigParser.register_backbone_node_type("meshcore", MeshcoreConfigParser)

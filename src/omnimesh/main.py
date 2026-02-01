@@ -85,7 +85,11 @@ async def run_bridge(config_path: str, verbose: bool = False) -> int:
     # Create and start the bridge
     try:
         bridge = parser.create_bridge()
-        print(f"Starting OmniMesh bridge (ID: {parser.get_parsed_config().bridge_id})...")
+        config = parser.get_parsed_config()
+        if config is None:
+            print("Error: Parsed configuration is missing.", file=sys.stderr)
+            return 1
+        print(f"Starting OmniMesh bridge (ID: {config.bridge_id})...")
 
         await bridge.start()
 
