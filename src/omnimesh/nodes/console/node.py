@@ -107,11 +107,12 @@ class ConsoleAccessNode(AccessNode):
             try:
                 await self._input_task
             except asyncio.CancelledError:
+                # Cancellation is expected here when stopping the input loop.
                 pass
             self._input_task = None
 
         if self._executor:
-            self._executor.shutdown(wait=False)
+            self._executor.shutdown(wait=True)
             self._executor = None
 
         self._logger.info("Console input loop stopped")
@@ -131,6 +132,8 @@ class ConsoleAccessNode(AccessNode):
                 if line is None:
                     # EOF received
                     self._logger.info("EOF received, stopping")
+                    # Ensure node no longer appears to be running after EOF
+                    self._running = False
                     break
 
                 await self._process_command(line.strip())
@@ -360,11 +363,12 @@ class ConsoleBackboneNode(BackboneNode):
             try:
                 await self._input_task
             except asyncio.CancelledError:
+                # Expected during normal shutdown when the input task is cancelled.
                 pass
             self._input_task = None
 
         if self._executor:
-            self._executor.shutdown(wait=False)
+            self._executor.shutdown(wait=True)
             self._executor = None
 
         self._logger.info("Console backbone input loop stopped")
@@ -384,6 +388,8 @@ class ConsoleBackboneNode(BackboneNode):
                 if line is None:
                     # EOF received
                     self._logger.info("EOF received, stopping")
+                    # Ensure node no longer appears to be running after EOF
+                    self._running = False
                     break
 
                 await self._process_command(line.strip())

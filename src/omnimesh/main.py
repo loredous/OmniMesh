@@ -5,8 +5,8 @@ This module provides the command-line interface for running an OmniMesh bridge.
 
 import argparse
 import asyncio
-import sys
 import logging
+import sys
 from logging import basicConfig, DEBUG, INFO
 
 from omnimesh.config.config import ConfigParser

@@ -2,7 +2,7 @@
 
 import asyncio
 from io import StringIO
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -10,7 +10,6 @@ from omnimesh.config.config import ConfigParser
 from omnimesh.messaging.omnimesh import (
     AccessLayerMessage,
     AccessLayerBackboneMessage,
-    BackboneMessageType,
     HeartbeatMessage,
     BROADCAST_ADDRESS,
 )
@@ -178,10 +177,15 @@ class TestConsoleAccessNodeCommands:
     @pytest.fixture
     def node_with_handler(self):
         """Create a node with a mock message handler."""
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
         node = ConsoleAccessNode(node_id=0xABCD1234)
         node._message_handler = AsyncMock()
-        node._event_loop = asyncio.new_event_loop()
-        return node
+        node._event_loop = loop
+        try:
+            yield node
+        finally:
+            loop.close()
 
     @pytest.mark.asyncio
     async def test_broadcast_command(self, node_with_handler):
@@ -586,10 +590,15 @@ class TestConsoleBackboneNodeCommands:
     @pytest.fixture
     def node_with_handler(self):
         """Create a node with a mock message handler."""
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
         node = ConsoleBackboneNode(bridge_id=42)
         node._message_handler = AsyncMock()
-        node._event_loop = asyncio.new_event_loop()
-        return node
+        node._event_loop = loop
+        try:
+            yield node
+        finally:
+            loop.close()
 
     @pytest.mark.asyncio
     async def test_heartbeat_command(self, node_with_handler):
